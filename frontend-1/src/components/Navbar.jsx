@@ -30,7 +30,7 @@ export default function Navbar() {
       </NavLink>
 
       <NavLink to="/my-tags" onClick={closeAll}>
-        Tags Recount
+        My Tags
       </NavLink>
 
       <NavLink to="/sto-tags" onClick={closeAll}>

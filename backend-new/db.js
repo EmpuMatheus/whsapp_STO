@@ -79,7 +79,7 @@ async function initDB() {
       counter_id INTEGER NOT NULL,
       verificator_id INTEGER NOT NULL,
 
-      lokasi TEXT,
+      located_id INTEGER,
       kualitas TEXT,
 
       remark TEXT CHECK (length(remark) <= 500),
@@ -93,8 +93,13 @@ async function initDB() {
       FOREIGN KEY (verificator_id) REFERENCES verifiers(id)
         ON UPDATE CASCADE
         ON DELETE RESTRICT
+      FOREIGN KEY (located_id) REFERENCES located(id)
+        ON UPDATE CASCADE
+        ON DELETE RESTRICT
     );
-
+/*
+    CREATE TABLE IF NOT EXISTS sto_tags (
+*/
     CREATE TABLE IF NOT EXISTS sto_tags (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
 
@@ -110,8 +115,9 @@ async function initDB() {
 
   status TEXT DEFAULT 'OPEN', -- OPEN | CLOSED
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  scanned_at DATETIME ,
 
-  FOREIGN KEY (verificator_id) REFERENCES verificators(id),
+  FOREIGN KEY (verificator_id) REFERENCES verifiers(id),
   FOREIGN KEY (counter_id) REFERENCES counters(id),
   FOREIGN KEY (located_id) REFERENCES located(id)
 );

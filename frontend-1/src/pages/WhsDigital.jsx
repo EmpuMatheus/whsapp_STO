@@ -110,7 +110,7 @@ export default function WhsDigital() {
                     <th className="p-2">Remark</th>
                     <th className="p-2">Counter</th>
                     <th className="p-2">Verificator</th>
-                    <th className="p-2">Created</th>
+                    <th className="p-2">Scan At</th>
                   </tr>
                 </thead>
 
@@ -128,14 +128,10 @@ export default function WhsDigital() {
                         <td className="p-2">{r.whs_code || "-"}</td>
                         <td className="p-2">{r.item_code || "-"}</td>
                         <td className="p-2">{r.description || "-"}</td>
-                        <td className="p-2 text-right">{r.qty_pcs ?? "-"}</td>
+                        <td className="p-2 text-right">{r.count_pcs ?? "-"}</td>
                         <td className="p-2">{r.batch || "-"}</td>
                         <td className="p-2">{r.kualitas || "-"}</td>
-                        <td className="p-2">
-                          {r.loc_code
-                            ? `${r.loc_code} - ${r.loc_name}`
-                            : "-"}
-                        </td>
+                        <td className="p-2">{r.location_name || "-"}</td>
                         <td className="p-2">{r.remark || "-"}</td>
                         <td className="p-2">{r.counter_name || "-"}</td>
                         <td className="p-2">{r.verificator_name || "-"}</td>

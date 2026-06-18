@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import api from "../api";
 import { Html5QrcodeScanner } from "html5-qrcode";
+import { useSearchParams } from "react-router-dom";
 
 export default function InputWhsDigital({ onClose, onSaved }) {
-  const user = JSON.parse(localStorage.getItem("user") || "{}");
+  const [searchParams] = useSearchParams();
+  const tagFromUrl = searchParams.get("tag");
 
-  const [form, setForm] = useState({
+  const emptyForm = {
     tag_qr: "",
     whs_code: "",
     item_code: "",
@@ -15,17 +17,69 @@ export default function InputWhsDigital({ onClose, onSaved }) {
     batch: "",
     remark: "",
     kualitas: "",
-
-    // AUTO FROM STO_TAGS
     counter_id: "",
     counter_name: "",
     located_id: "",
     located_name: "",
     verificator_name: ""
-  });
+  };
 
+  const [form, setForm] = useState(emptyForm);
   const [showScanner, setShowScanner] = useState(false);
   const [loadingScan, setLoadingScan] = useState(false);
+
+  /* ================= LOAD DATA BY QR ================= */
+  const loadByQR = async (qrText) => {
+    setLoadingScan(true);
+
+    try {
+      const stoRes = await api.get(`/sto-tags/by-qr/${qrText}`);
+      const sto = stoRes.data;
+
+      const itemRes = await api.get(
+        `/item-on-hand/by-qr/${sto.whs_code}/${sto.item_code}`
+      );
+
+      // 🔥 RESET FORM TOTAL (ANTI BUG)
+      setForm(emptyForm);
+
+      // 🔥 SET DATA BARU (QTY TETAP KOSONG)
+      setForm({
+        tag_qr: qrText,
+        whs_code: sto.whs_code,
+        item_code: sto.item_code,
+        item_group: itemRes.data.item_group,
+        description: itemRes.data.description,
+
+        qty_pcs: "", // ❗ WAJIB KOSONG
+
+        batch: "",
+        remark: "",
+        kualitas: "",
+
+        counter_id: sto.counter_id,
+        counter_name: sto.counter_name,
+        located_id: sto.located_id,
+        located_name: sto.loc_name || "-",
+        verificator_name: sto.verificator_name
+      });
+
+    } catch (err) {
+      alert(
+        err.response?.data?.error ||
+        "Tag QR tidak terdaftar / sudah dipakai"
+      );
+    } finally {
+      setLoadingScan(false);
+    }
+  };
+
+  /* ================= AUTO LOAD DARI URL ================= */
+  useEffect(() => {
+    if (tagFromUrl) {
+      loadByQR(tagFromUrl);
+    }
+  }, [tagFromUrl]);
 
   /* ================= QR SCANNER ================= */
   useEffect(() => {
@@ -43,49 +97,7 @@ export default function InputWhsDigital({ onClose, onSaved }) {
         setShowScanner(false);
 
         const qrText = text.trim();
-
-        setLoadingScan(true);
-
-        try {
-          /* ================= 1️⃣ GET STO TAG ================= */
-          const stoRes = await api.get(`/sto-tags/by-qr/${qrText}`);
-
-          const sto = stoRes.data;
-
-          /* ================= 2️⃣ GET ITEM ON HAND ================= */
-          const itemRes = await api.get(
-            `/item-on-hand/by-qr/${sto.whs_code}/${sto.item_code}`
-          );
-
-          setForm({
-            tag_qr: qrText,
-            whs_code: sto.whs_code,
-            item_code: sto.item_code,
-            item_group: itemRes.data.item_group,
-            description: itemRes.data.description,
-
-            qty_pcs: "",
-            batch: "",
-            remark: "",
-            kualitas: "",
-
-            counter_id: sto.counter_id,
-            counter_name: sto.counter_name,
-            located_id: sto.located_id,
-            located_name: sto.loc_code
-              ? `${sto.loc_code} - ${sto.loc_name}`
-              : "-",
-            verificator_name: sto.verificator_name
-          });
-
-        } catch (err) {
-          alert(
-            err.response?.data?.error ||
-            "Tag QR tidak terdaftar / sudah dipakai"
-          );
-        } finally {
-          setLoadingScan(false);
-        }
+        loadByQR(qrText);
       },
       () => {}
     );
@@ -98,11 +110,17 @@ export default function InputWhsDigital({ onClose, onSaved }) {
   /* ================= SAVE ================= */
   const save = async () => {
     if (!form.tag_qr) return alert("QR belum discan");
-    if (!form.qty_pcs) return alert("Qty PCS wajib diisi");
-    if (!form.kualitas) return alert("Kualitas wajib dipilih");
+
+    if (!form.qty_pcs) {
+      return alert("Qty PCS wajib diisi");
+    }
+
+    if (!form.kualitas) {
+      return alert("Kualitas wajib dipilih");
+    }
 
     try {
-      await api.post("/whs/sto", {
+      await api.post("/whs", {
         tag_qr: form.tag_qr,
         whs_code: form.whs_code,
         item_code: form.item_code,
@@ -114,15 +132,13 @@ export default function InputWhsDigital({ onClose, onSaved }) {
         located_id: form.located_id
       });
 
-      alert("Data WHS Digital berhasil disimpan");
+      alert("Berhasil disimpan");
+
       onSaved && onSaved();
       onClose && onClose();
 
     } catch (err) {
-      alert(
-        err.response?.data?.error ||
-        err.message
-      );
+      alert(err.response?.data?.error || err.message);
     }
   };
 
@@ -132,6 +148,7 @@ export default function InputWhsDigital({ onClose, onSaved }) {
       <div className="bg-white w-full max-w-md p-4 rounded shadow">
         <h3 className="font-bold text-lg mb-3">Input WHS Digital</h3>
 
+        {/* SCAN BUTTON */}
         <button
           onClick={() => setShowScanner(true)}
           className="w-full bg-blue-700 text-white py-2 rounded mb-3"
@@ -143,7 +160,7 @@ export default function InputWhsDigital({ onClose, onSaved }) {
 
         {loadingScan && (
           <div className="text-sm text-blue-600 mb-2">
-            Memvalidasi STO Tag...
+            Memuat data...
           </div>
         )}
 
@@ -167,12 +184,14 @@ export default function InputWhsDigital({ onClose, onSaved }) {
           />
         ))}
 
-        {/* QTY */}
+        {/* QTY (MANUAL INPUT) */}
         <input
           type="number"
-          placeholder="Qty PCS"
+          placeholder="Masukkan Qty PCS"
           value={form.qty_pcs}
-          onChange={e => setForm({ ...form, qty_pcs: e.target.value })}
+          onChange={(e) =>
+            setForm({ ...form, qty_pcs: e.target.value })
+          }
           className="border p-2 w-full mb-2"
         />
 
@@ -180,14 +199,18 @@ export default function InputWhsDigital({ onClose, onSaved }) {
         <input
           placeholder="Batch"
           value={form.batch}
-          onChange={e => setForm({ ...form, batch: e.target.value })}
+          onChange={(e) =>
+            setForm({ ...form, batch: e.target.value })
+          }
           className="border p-2 w-full mb-2"
         />
 
         {/* KUALITAS */}
         <select
           value={form.kualitas}
-          onChange={e => setForm({ ...form, kualitas: e.target.value })}
+          onChange={(e) =>
+            setForm({ ...form, kualitas: e.target.value })
+          }
           className="border p-2 w-full mb-2"
         >
           <option value="">-- pilih kualitas --</option>
@@ -200,10 +223,13 @@ export default function InputWhsDigital({ onClose, onSaved }) {
         <textarea
           placeholder="Remark"
           value={form.remark}
-          onChange={e => setForm({ ...form, remark: e.target.value })}
+          onChange={(e) =>
+            setForm({ ...form, remark: e.target.value })
+          }
           className="border p-2 w-full mb-3"
         />
 
+        {/* BUTTON */}
         <div className="flex gap-2">
           <button
             onClick={save}
@@ -211,6 +237,7 @@ export default function InputWhsDigital({ onClose, onSaved }) {
           >
             Simpan
           </button>
+
           <button
             onClick={onClose}
             className="bg-red-600 text-white flex-1 py-2 rounded"
