@@ -3,6 +3,9 @@ process.env.TZ = "Asia/Jakarta";
 
 const express = require("express");
 const cors = require("cors");
+const https = require("https");
+const fs = require("fs");
+const path = require("path");
 
 const authRoutes = require("./routes/auth");
 const verRoutes = require("./routes/verifiers");
@@ -39,10 +42,29 @@ app.use("/api/sto-tags", stoTagsRoutes);
 app.use("/api/list-tags", ListTagsRoutes);
 app.use("/api/located", locatedRoutes);
 app.use("/api/dashboard", dashboardRoutes);
-/* ======= KEEP ALIVE ======= */
+
+/* ======= HTTPS SERVER ======= */
+const sslPath = path.join(__dirname, "ssl");
+const certFile = path.join(sslPath, "cert.pem");
+const keyFile = path.join(sslPath, "key.pem");
+
+if (fs.existsSync(certFile) && fs.existsSync(keyFile)) {
+  const httpsOptions = {
+    cert: fs.readFileSync(certFile),
+    key: fs.readFileSync(keyFile),
+  };
+
+  https.createServer(httpsOptions, app).listen(3443, "0.0.0.0", () => {
+    console.log(" Server (HTTPS) running on https://0.0.0.0:3443");
+  });
+} else {
+  console.warn(" SSL cert not found — run: node scripts/generate-ssl.js");
+}
+
+/* ======= HTTP SERVER (fallback / local) ======= */
 const server = app.listen(3000, "0.0.0.0", () => {
-  console.log("Server running on http://0.0.0.0:3000");
-  console.log("Timezone:", new Date().toString()); // 🔍 TEST WIB
+  console.log("Server (HTTP) running on http://0.0.0.0:3000");
+  console.log("Timezone:", new Date().toString());
 });
 
 server.keepAliveTimeout = 120000;

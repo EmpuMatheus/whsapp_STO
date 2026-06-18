@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "http://192.168.13.199:3000/api",
+  baseURL: "https://192.168.13.199:3443/api",
   timeout: 300000 // 5 menit
 });
 

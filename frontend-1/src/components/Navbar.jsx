@@ -37,41 +37,43 @@ export default function Navbar() {
         Tags List
       </NavLink>
 
-      {/* MASTER DATA */}
-      <div className="relative">
-        <button
-          onClick={() => setOpenMaster(!openMaster)}
-          className="flex items-center gap-1 hover:text-blue-600"
-        >
-          Master Data
-          <span className="text-xs">▼</span>
-        </button>
-
-        {/* DESKTOP DROPDOWN */}
-        {!mobile && openMaster && (
-          <div
-            className="absolute mt-2 bg-white border rounded shadow w-52 z-50"
-            onMouseLeave={() => setOpenMaster(false)}
+      {/* MASTER DATA — only for admin */}
+      {user?.role === "admin" && (
+        <div className="relative">
+          <button
+            onClick={() => setOpenMaster(!openMaster)}
+            className="flex items-center gap-1 hover:text-blue-600"
           >
-            <SubLink to="/warehouses" label="Warehouses" />
-            <SubLink to="/onhand" label="Item On Hand & Print Tag" />
-            <SubLink to="/counters" label="Counters" />
-            <SubLink to="/verificator" label="Verificators" />
-            <SubLink to="/located" label="Locations" />
-          </div>
-        )}
+            Master Data
+            <span className="text-xs">▼</span>
+          </button>
 
-        {/* MOBILE DROPDOWN */}
-        {mobile && openMaster && (
-          <div className="ml-4 mt-2 flex flex-col gap-2 text-sm text-gray-600">
-            <SubLink to="/warehouses" label="Warehouses" mobile />
-            <SubLink to="/onhand" label="Item On Hand & Print Tag" mobile />
-            <SubLink to="/counters" label="Counters" mobile />
-            <SubLink to="/verificator" label="Verificators" mobile />
-            <SubLink to="/located" label="Locations" mobile />
-          </div>
-        )}
-      </div>
+          {/* DESKTOP DROPDOWN */}
+          {!mobile && openMaster && (
+            <div
+              className="absolute mt-2 bg-white border rounded shadow w-52 z-50"
+              onMouseLeave={() => setOpenMaster(false)}
+            >
+              <SubLink to="/warehouses" label="Warehouses" />
+              <SubLink to="/onhand" label="Item On Hand & Print Tag" />
+              <SubLink to="/counters" label="Counters" />
+              <SubLink to="/verificator" label="Verificators" />
+              <SubLink to="/located" label="Locations" />
+            </div>
+          )}
+
+          {/* MOBILE DROPDOWN */}
+          {mobile && openMaster && (
+            <div className="ml-4 mt-2 flex flex-col gap-2 text-sm text-gray-600">
+              <SubLink to="/warehouses" label="Warehouses" mobile />
+              <SubLink to="/onhand" label="Item On Hand & Print Tag" mobile />
+              <SubLink to="/counters" label="Counters" mobile />
+              <SubLink to="/verificator" label="Verificators" mobile />
+              <SubLink to="/located" label="Locations" mobile />
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 

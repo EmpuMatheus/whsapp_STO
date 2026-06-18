@@ -41,11 +41,11 @@ function App() {
           }
         />
 
-        {/* ================= MASTER DATA ================= */}
+        {/* ================= MASTER DATA (admin only) ================= */}
         <Route
           path="/verificator"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute adminOnly>
               <VerificatorList />
             </ProtectedRoute>
           }
@@ -53,7 +53,7 @@ function App() {
         <Route
           path="/verificator/add"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute adminOnly>
               <AddVerificator />
             </ProtectedRoute>
           }
@@ -61,7 +61,7 @@ function App() {
         <Route
           path="/verificator/edit/:id"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute adminOnly>
               <EditVerificator />
             </ProtectedRoute>
           }
@@ -70,7 +70,7 @@ function App() {
         <Route
           path="/items"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute adminOnly>
               <Items />
             </ProtectedRoute>
           }
@@ -79,7 +79,7 @@ function App() {
         <Route
           path="/warehouses"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute adminOnly>
               <Warehouses />
             </ProtectedRoute>
           }
@@ -88,8 +88,26 @@ function App() {
         <Route
           path="/counters"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute adminOnly>
               <Counters />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/onhand"
+          element={
+            <ProtectedRoute adminOnly>
+              <ItemOnHand />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/located"
+          element={
+            <ProtectedRoute adminOnly>
+              <Located />
             </ProtectedRoute>
           }
         />
@@ -103,29 +121,11 @@ function App() {
             </ProtectedRoute>
           }
         />
-
-        <Route
-          path="/onhand"
-          element={
-            <ProtectedRoute>
-              <ItemOnHand />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/located"
-          element={
-            <ProtectedRoute>
-              <Located />
-            </ProtectedRoute>
-          }
-        />
         {/* ================= STO TAG ================= */}
-        {/* ADMIN */}
         <Route
           path="/sto-tags"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute adminOnly>
               <StoTagGenerate />
             </ProtectedRoute>
           }

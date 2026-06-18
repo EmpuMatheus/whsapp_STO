@@ -27,7 +27,8 @@ async function initDB() {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
-      name TEXT NOT NULL
+      name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user'
     );
 
     /* =======================
@@ -133,9 +134,17 @@ async function initDB() {
 
   `);
 
+  /* =======================
+     MIGRASI: tambah kolom role jika belum ada
+  ======================== */
+  try {
+    await db.exec("ALTER TABLE verifiers ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+  } catch {
+    // kolom sudah ada — abaikan
+  }
 
   /* =======================
-     DUMMY VERIFICATOR
+     SEED / UPDATE VERIFICATOR
   ======================== */
   let verificator = await db.get("SELECT * FROM verifiers WHERE username = ?", [
     "theo",
@@ -144,10 +153,29 @@ async function initDB() {
   if (!verificator) {
     const hash = bcrypt.hashSync("123456", 10);
     const res = await db.run(
-      "INSERT INTO verifiers (username, password_hash, name) VALUES (?, ?, ?)",
-      ["theo", hash, "Theo Verificator"]
+      "INSERT INTO verifiers (username, password_hash, name, role) VALUES (?, ?, ?, ?)",
+      ["theo", hash, "Theo Admin", "admin"]
     );
     verificator = { id: res.lastID };
+  } else {
+    // pastikan theo adalah admin
+    await db.run(
+      "UPDATE verifiers SET role = ?, name = ? WHERE username = ?",
+      ["admin", "Theo Admin", "theo"]
+    );
+    verificator = await db.get("SELECT * FROM verifiers WHERE username = ?", ["theo"]);
+  }
+
+  // seed a default user for testing
+  let userTest = await db.get("SELECT * FROM verifiers WHERE username = ?", [
+    "user",
+  ]);
+  if (!userTest) {
+    const hash = bcrypt.hashSync("123456", 10);
+    await db.run(
+      "INSERT INTO verifiers (username, password_hash, name, role) VALUES (?, ?, ?, ?)",
+      ["user", hash, "Regular User", "user"]
+    );
   }
 
   /* =======================

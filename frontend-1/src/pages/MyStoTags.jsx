@@ -1,12 +1,16 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import api from "../api";
 import Navbar from "../components/Navbar";
+import QRScanner from "../components/QRScanner";
 import { generateTagPDF } from "../utils/generateTagPDF";
 
 export default function MyStoTags() {
+  const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [showScanner, setShowScanner] = useState(false);
 
   /* ================= LOAD ================= */
   const load = async () => {
@@ -36,16 +40,21 @@ export default function MyStoTags() {
     );
   });
 
-  /* ================= SCAN ================= */
-  const handleScan = async (row) => {
+  /* ================= SCAN (GLOBAL) → redirect ke Input Whs Digital ================= */
+  const handleScanResult = async (decodedText) => {
+    const qrText = decodedText.trim();
+    setShowScanner(false);
+
+    // verifikasi tag exists dulu
     try {
-      await api.put("/sto-tags/scan-by-tag", {
-        tag_qr: row.tag_qr
-      });
-      load();
-    } catch (err) {
-      alert(err.response?.data?.error || "Scan gagal");
+      await api.get(`/sto-tags/by-qr/${qrText}`);
+    } catch {
+      alert("Tag QR tidak ditemukan atau sudah digunakan");
+      return;
     }
+
+    // redirect ke halaman Input Whs Digital dengan data tag
+    navigate(`/whs?tag=${encodeURIComponent(qrText)}`);
   };
 
   /* ================= INPUT ================= */
@@ -73,12 +82,12 @@ export default function MyStoTags() {
         item_code: parts[1],
         description: row.description,
 
-        startTag: 1,
-        endTag: 1,
+        start: 1,
+        end: 1,
 
         counter_name: row.counter_name,
         verificator_name: row.verificator_name || "-",
-        located_name: row.location_name
+        location_name: row.location_name
       });
 
     } catch (err) {
@@ -94,16 +103,31 @@ export default function MyStoTags() {
       <div className="p-4 max-w-6xl mx-auto">
         <h2 className="text-2xl font-bold mb-4">My STO Tags</h2>
 
-        {/* SEARCH */}
-        <div className="mb-4">
+        {/* SEARCH + GLOBAL SCAN BUTTON */}
+        <div className="flex gap-2 mb-4">
           <input
             type="text"
             placeholder="Search Tag / Description..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="border px-3 py-2 rounded w-full md:w-80"
+            className="border px-3 py-2 rounded flex-1"
           />
+
+          <button
+            onClick={() => setShowScanner(true)}
+            className="bg-blue-600 text-white px-4 py-2 rounded whitespace-nowrap"
+          >
+            📷 Scan QR
+          </button>
         </div>
+
+        {/* QR SCANNER MODAL */}
+        {showScanner && (
+          <QRScanner
+            onResult={handleScanResult}
+            onClose={() => setShowScanner(false)}
+          />
+        )}
 
         <div className="bg-white rounded shadow overflow-x-auto">
           {loading ? (
@@ -164,15 +188,6 @@ export default function MyStoTags() {
                       </td>
 
                       <td className="p-2 flex gap-2">
-                        {r.status === "OPEN" && (
-                          <button
-                            onClick={() => handleScan(r)}
-                            className="bg-blue-500 text-white px-2 py-1 rounded text-xs"
-                          >
-                            Scan
-                          </button>
-                        )}
-
                         {r.status === "SCANNED" && (
                           <button
                             onClick={() => handleInput(r.id)}

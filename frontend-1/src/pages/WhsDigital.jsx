@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import api from "../api";
 import Navbar from "../components/Navbar";
 import InputWhsDigital from "./InputWhsDigital";
@@ -6,11 +7,20 @@ import InputWhsDigital from "./InputWhsDigital";
 const PAGE_SIZE = 100;
 
 export default function WhsDigital() {
+  const [searchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState("");
   const [showInput, setShowInput] = useState(false);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
+
+  /* ================= AUTO-OPEN INPUT MODAL dari URL ?tag=... ================= */
+  useEffect(() => {
+    const tagFromUrl = searchParams.get("tag");
+    if (tagFromUrl) {
+      setShowInput(true);
+    }
+  }, [searchParams]);
 
   /* ================= LOAD DATA ================= */
   const loadData = async () => {
