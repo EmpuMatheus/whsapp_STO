@@ -95,7 +95,7 @@ router.get("/my", auth, async (req, res) => {
 });
 
 /* =====================================================
-   GENERATE STO TAG
+   GENERATE STO TAG — menggunakan ID database sebagai sequence
 ===================================================== */
 router.post("/generate", async (req, res) => {
   try {
@@ -104,15 +104,13 @@ router.post("/generate", async (req, res) => {
     const {
       whs_code,
       item_code,
-      start_seq,
-      end_seq,
+      jumlah_tag,
       verificator_id,
       counter_id,
       located_id
     } = req.body;
 
-    const start = parseInt(start_seq);
-    const end = parseInt(end_seq);
+    const count = parseInt(jumlah_tag);
 
     if (!whs_code || !item_code) {
       return res.status(400).json({
@@ -126,21 +124,23 @@ router.post("/generate", async (req, res) => {
       });
     }
 
-    if (isNaN(start) || isNaN(end) || start > end) {
+    if (isNaN(count) || count < 1) {
       return res.status(400).json({
-        error: "Range seq tidak valid"
+        error: "Jumlah tag tidak valid"
       });
     }
 
+    const createdTags = [];
+    const prefix = Date.now().toString(36);
+
     await db.exec("BEGIN TRANSACTION");
 
-    for (let i = start; i <= end; i++) {
-      const seqPad = String(i).padStart(3, "0");
-      const tagQr = `${whs_code}-${item_code}-${seqPad}`;
+    for (let i = 0; i < count; i++) {
+      const tempTag = `__TEMP__${prefix}_${i}`;
 
-      await db.run(
+      const result = await db.run(
         `
-        INSERT OR IGNORE INTO sto_tags (
+        INSERT INTO sto_tags (
           whs_code,
           item_code,
           seq,
@@ -155,33 +155,69 @@ router.post("/generate", async (req, res) => {
         [
           whs_code,
           item_code,
-          i,
-          tagQr,
+          0,
+          tempTag,
           verificator_id,
           counter_id,
           located_id || null
         ]
       );
+
+      const newId = result.lastID;
+
+      if (!newId) {
+        throw new Error(`lastID为空 — insert gagal untuk iterasi ke-${i}`);
+      }
+
+      const seqPad = String(newId).padStart(5, "0");
+      const tagQr = `${whs_code}-${item_code}-${seqPad}`;
+
+      const updateResult = await db.run(
+        `
+        UPDATE sto_tags
+        SET tag_qr = ?,
+            seq    = ?
+        WHERE id = ?
+        `,
+        [tagQr, newId, newId]
+      );
+
+      if (updateResult.changes !== 1) {
+        console.error(`UPDATE tag_qr warning: id=${newId}, changes=${updateResult.changes}`);
+      }
+
+      createdTags.push({
+        id: newId,
+        tag_qr: tagQr
+      });
     }
 
     await db.exec("COMMIT");
 
+    console.log(`GENERATE OK: ${count} tag for ${whs_code}-${item_code}, IDs ${createdTags[0]?.id}..${createdTags[createdTags.length-1]?.id}`);
+
     res.json({
       success: true,
-      total: end - start + 1
+      total: count,
+      tags: createdTags
     });
 
   } catch (err) {
-    console.error("GENERATE STO TAG ERROR:", err);
+    console.error("=== GENERATE STO TAG ERROR ===");
+    console.error("Message:", err.message);
+    console.error("Stack:", err.stack);
 
     try {
       const db = await dbPromise;
       await db.exec("ROLLBACK");
-    } catch {}
+      console.log("ROLLBACK sukses setelah error");
+    } catch (rbErr) {
+      console.error("ROLLBACK gagal:", rbErr.message);
+    }
 
     res.status(500).json({
-      error: "Failed generate STO tags",
-      detail: err.message
+      success: false,
+      error: err.message
     });
   }
 });

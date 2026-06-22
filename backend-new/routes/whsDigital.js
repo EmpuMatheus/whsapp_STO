@@ -176,4 +176,44 @@ router.post("/", auth, async (req, res) => {
   }
 });
 
+/* =====================================================
+   GET /api/whs/summary
+   REKAP STOCK OPNAME per Item + Warehouse
+===================================================== */
+router.get("/summary", auth, async (req, res) => {
+  try {
+    const db = await dbPromise;
+
+    const rows = await db.all(`
+      SELECT
+        wd.whs_code,
+        wd.item_code,
+        COALESCE(
+          (SELECT description FROM item_on_hand WHERE item_code = wd.item_code AND whs_code = wd.whs_code LIMIT 1),
+          '-'
+        ) AS description,
+        SUM(wd.count_pcs) AS total_pcs_input,
+        COALESCE(
+          (SELECT onhand_qty_pcs FROM item_on_hand WHERE item_code = wd.item_code AND whs_code = wd.whs_code LIMIT 1),
+          0
+        ) AS on_hand_pcs
+      FROM whs_digital wd
+      GROUP BY wd.whs_code, wd.item_code
+      ORDER BY ABS(SUM(wd.count_pcs) - COALESCE(
+        (SELECT onhand_qty_pcs FROM item_on_hand WHERE item_code = wd.item_code AND whs_code = wd.whs_code LIMIT 1),
+        0
+      )) DESC
+    `);
+
+    res.json(rows);
+
+  } catch (err) {
+    console.error("GET WHS SUMMARY ERROR:", err);
+    res.status(500).json({
+      error: "Gagal mengambil rekap stock opname",
+      detail: err.message
+    });
+  }
+});
+
 module.exports = router;

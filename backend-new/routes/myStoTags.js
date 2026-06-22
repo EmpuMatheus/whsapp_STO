@@ -17,27 +17,27 @@ router.get("/", auth, async (req, res) => {
         s.tag_qr,
         s.whs_code,
         s.item_code,
-        s.seq,
-        s.created_at,
-
+        COALESCE(ioh.description, '-') AS description,
+        v.name AS verificator_name,
         c.name AS counter_name,
         l.loc_name AS location_name,
 
-        -- 🔥 STATUS OTOMATIS
         CASE
           WHEN w.tag_qr IS NOT NULL THEN 'CLOSED'
           ELSE 'READY'
         END AS status,
 
-        -- 🔥 WAKTU SCAN (DARI whs_digital)
-        w.created_at AS scanned_at
+        w.created_at AS scanned_at,
+        s.created_at
 
       FROM sto_tags s
 
+      LEFT JOIN verifiers v ON v.id = s.verificator_id
       LEFT JOIN counters c ON c.id = s.counter_id
       LEFT JOIN located l ON l.id = s.located_id
-
-      -- 🔥 CEK SUDAH DI SCAN / BELUM
+      LEFT JOIN item_on_hand ioh
+        ON TRIM(ioh.item_code) = TRIM(s.item_code)
+       AND TRIM(ioh.whs_code) = TRIM(s.whs_code)
       LEFT JOIN whs_digital w ON w.tag_qr = s.tag_qr
 
       WHERE s.verificator_id = ?

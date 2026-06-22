@@ -106,7 +106,7 @@ async function initDB() {
 
   whs_code TEXT NOT NULL,
   item_code TEXT NOT NULL,
-  seq INTEGER NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0,  -- 🟡 DEPRECATED: akan dihapus di versi berikutnya. Gunakan id sebagai sequence.
 
   tag_qr TEXT UNIQUE NOT NULL,
 
@@ -190,6 +190,29 @@ async function initDB() {
   `,
     [verificator.id, verificator.id]
   );
+
+  /* =======================
+     MIGRASI: normalisasi seq = id untuk record lama
+  ======================== */
+  const result = await db.run(`
+    UPDATE sto_tags SET seq = id WHERE seq != id
+  `);
+  if (result.changes > 0) {
+    console.log(`MIGRASI: ${result.changes} record sto_tags diset seq = id`);
+  }
+
+  /* =======================
+     MIGRASI: update format tag_qr ke 5 digit
+  ======================== */
+  const mig2 = await db.run(`
+    UPDATE sto_tags
+    SET tag_qr = whs_code || '-' || item_code || '-' || SUBSTRING('00000' || id, -5)
+    WHERE tag_qr != whs_code || '-' || item_code || '-' || SUBSTRING('00000' || id, -5)
+      AND id > 0
+  `);
+  if (mig2.changes > 0) {
+    console.log(`MIGRASI: ${mig2.changes} record tag_qr diupdate ke format 5 digit`);
+  }
 
   /* =======================
      TEST TIMEZONE

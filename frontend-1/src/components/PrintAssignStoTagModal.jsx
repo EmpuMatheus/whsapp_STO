@@ -3,8 +3,7 @@ import api from "../api";
 import { generateTagPDF } from "../utils/generateTagPDF";
 
 export default function PrintAssignStoTagModal({ open, onClose, item }) {
-  const [startTag, setStartTag] = useState(1);
-  const [endTag, setEndTag] = useState(1);
+  const [jumlahTag, setJumlahTag] = useState(1);
 
   const [verificators, setVerificators] = useState([]);
   const [counters, setCounters] = useState([]);
@@ -49,21 +48,22 @@ export default function PrintAssignStoTagModal({ open, onClose, item }) {
         return;
       }
 
-      if (startTag > endTag) {
-        alert("Range tidak valid");
+      if (!jumlahTag || jumlahTag < 1) {
+        alert("Jumlah tag tidak valid");
         return;
       }
 
       /* ================= INSERT KE DB ================= */
-      await api.post("/sto-tags/generate", {
+      const res = await api.post("/sto-tags/generate", {
         whs_code: item.whs_code,
         item_code: item.item_code,
-        start_seq: startTag,
-        end_seq: endTag,
+        jumlah_tag: jumlahTag,
         verificator_id: verificatorId,
         counter_id: counterId,
         located_id: locatedId || null,
       });
+
+      const createdTags = res.data.tags || [];
 
       /* ================= AMBIL NAMA ================= */
       const verificatorName =
@@ -76,14 +76,24 @@ export default function PrintAssignStoTagModal({ open, onClose, item }) {
         locations.find((l) => l.id == locatedId)?.loc_name || "-";
 
       /* ================= GENERATE PDF ================= */
+      console.log('PDF DATA', {
+        tags: createdTags,
+        verificator_name: verificatorName,
+        counter_name: counterName,
+        location_name: locationName,
+      });
+
+      console.log('VERIFICATOR DEBUG', {
+        verificators,
+        verificatorId,
+        findResult: verificators.find((v) => v.id == verificatorId),
+      });
+
       generateTagPDF({
         whs_code: item.whs_code,
         item_code: item.item_code,
         description: item.description,
-
-        start: startTag,
-        end: endTag,
-
+        tags: createdTags,
         verificator_name: verificatorName,
         counter_name: counterName,
         location_name: locationName,
@@ -91,8 +101,8 @@ export default function PrintAssignStoTagModal({ open, onClose, item }) {
 
       onClose();
     } catch (err) {
-      console.error(err);
-      alert("Failed generate tag");
+      console.error("Generate Tag Error:", err);
+      alert(err.response?.data?.error || err.message || "Failed generate tag");
     } finally {
       setLoading(false);
     }
@@ -105,21 +115,15 @@ export default function PrintAssignStoTagModal({ open, onClose, item }) {
       <div className="bg-white p-6 rounded shadow w-[500px]">
         <h2 className="text-xl font-bold mb-4">Print & Assign STO Tag</h2>
 
-        {/* RANGE */}
-        <div className="flex gap-2 mb-3">
+        {/* JUMLAH TAG */}
+        <div className="mb-3">
           <input
             type="number"
-            value={startTag}
-            onChange={(e) => setStartTag(Number(e.target.value))}
+            min="1"
+            value={jumlahTag}
+            onChange={(e) => setJumlahTag(Number(e.target.value))}
             className="border p-2 w-full"
-            placeholder="Start"
-          />
-          <input
-            type="number"
-            value={endTag}
-            onChange={(e) => setEndTag(Number(e.target.value))}
-            className="border p-2 w-full"
-            placeholder="End"
+            placeholder="Jumlah Tag"
           />
         </div>
 

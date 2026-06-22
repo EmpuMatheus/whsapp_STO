@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
 
 import VerificatorList from "./pages/VerificatorList";
 import AddVerificator from "./pages/AddVerificator";
@@ -17,7 +16,6 @@ import WhsDigital from "./pages/WhsDigital";
 import ItemOnHand from "./pages/ItemOnHand";
 
 import MyStoTags from "./pages/MyStoTags";
-import StoTagGenerate from "./pages/StoTagGenerate";
 import StoTags from "./pages/StoTags";
 import Located from "./pages/Located";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -31,12 +29,12 @@ function App() {
         {/* ================= LOGIN ================= */}
         <Route path="/login" element={<Login />} />
 
-        {/* ================= DASHBOARD ================= */}
+        {/* ================= ROOT → List Tags ================= */}
         <Route
           path="/"
           element={
             <ProtectedRoute>
-              <Dashboard />
+              <Navigate to="/sto-tags" replace />
             </ProtectedRoute>
           }
         />
@@ -112,26 +110,16 @@ function App() {
           }
         />
 
-        {/* ================= TRANSACTION ================= */}
+        {/* ================= WHS DIGITAL (admin only) ================= */}
         <Route
           path="/whs"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute adminOnly>
               <WhsDigital />
             </ProtectedRoute>
           }
         />
-        {/* ================= STO TAG ================= */}
-        <Route
-          path="/sto-tags"
-          element={
-            <ProtectedRoute adminOnly>
-              <StoTagGenerate />
-            </ProtectedRoute>
-          }
-        />
-
-        {/* VERIFICATOR */}
+        {/* ================= VERIFICATOR TAGS ================= */}
         <Route
           path="/my-tags"
           element={
@@ -140,6 +128,8 @@ function App() {
             </ProtectedRoute>
           }
         />
+
+        {/* ================= TAGS LIST (semua user) ================= */}
         <Route
           path="/sto-tags"
           element={

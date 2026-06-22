@@ -7,8 +7,7 @@ export default function PrintAssignStoTagModal({
   onClose,
   item
 }) {
-  const [startTag, setStartTag] = useState(1);
-  const [endTag, setEndTag] = useState(1);
+  const [jumlahTag, setJumlahTag] = useState(1);
 
   const [verificators, setVerificators] = useState([]);
   const [counters, setCounters] = useState([]);
@@ -58,41 +57,44 @@ export default function PrintAssignStoTagModal({
       return;
     }
 
-    const start = Number(startTag);
-    const end = Number(endTag);
-
-    if (!start || !end || start > end) {
-      alert("Range tag tidak valid");
+    if (!jumlahTag || jumlahTag < 1) {
+      alert("Jumlah tag tidak valid");
       return;
-    }
-
-    /* ================= BUILD TAG_QR ================= */
-    const tags = [];
-    for (let i = start; i <= end; i++) {
-      const seq = String(i).padStart(3, "0");
-      tags.push(`${item.whs_code}-${item.item_code}-${seq}`);
     }
 
     try {
       setLoading(true);
 
       /* ================= SAVE STO TAGS ================= */
-      await api.post("/sto-tags/generate", {
-        tags, // ⬅️ HANYA tag_qr
+      const res = await api.post("/sto-tags/generate", {
+        whs_code: item.whs_code,
+        item_code: item.item_code,
+        jumlah_tag: jumlahTag,
         verificator_id: Number(verificatorId),
         counter_id: Number(counterId),
         located_id: locatedId ? Number(locatedId) : null
       });
 
+      const createdTags = res.data.tags || [];
+
       /* ================= PRINT PDF ================= */
+      const verificatorName =
+        verificators.find((v) => v.id == verificatorId)?.name || "-";
+
+      const counterName =
+        counters.find((c) => c.id == counterId)?.name || "-";
+
+      const locationName =
+        locations.find((l) => l.id == locatedId)?.loc_name || "-";
+
       await generateTagPDF({
         whs_code: item.whs_code,
         item_code: item.item_code,
         description: item.description,
-        tgl_cetak: new Date().toLocaleDateString("id-ID"),
-        tgl_sto: new Date().toLocaleDateString("id-ID"),
-        startTag: start,
-        endTag: end
+        tags: createdTags,
+        verificator_name: verificatorName,
+        counter_name: counterName,
+        location_name: locationName,
       });
 
       onClose();
@@ -124,23 +126,15 @@ export default function PrintAssignStoTagModal({
           Print & Assign STO Tag
         </h3>
 
-        {/* RANGE */}
-        <div className="grid grid-cols-2 gap-3 mb-3">
+        {/* JUMLAH TAG */}
+        <div className="mb-3">
           <input
             type="number"
             min="1"
-            value={startTag}
-            onChange={e => setStartTag(e.target.value)}
-            className="border p-2 rounded"
-            placeholder="Start Tag"
-          />
-          <input
-            type="number"
-            min="1"
-            value={endTag}
-            onChange={e => setEndTag(e.target.value)}
-            className="border p-2 rounded"
-            placeholder="End Tag"
+            value={jumlahTag}
+            onChange={e => setJumlahTag(Number(e.target.value))}
+            className="border p-2 rounded w-full"
+            placeholder="Jumlah Tag"
           />
         </div>
 
