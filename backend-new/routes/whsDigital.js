@@ -20,6 +20,12 @@ router.get("/", auth, async (req, res) => {
         w.description,
         w.count_pcs,
         w.count_m3,
+        w.first_count_pcs,
+        w.first_count_m3,
+        w.recount_pcs,
+        w.recount_m3,
+        w.recount_by,
+        w.recount_at,
         w.batch,
         w.kualitas,
         w.remark,
@@ -46,7 +52,7 @@ router.get("/", auth, async (req, res) => {
 
 /* =====================================================
    POST /api/whs
-   INPUT WHS DIGITAL
+   INPUT WHS DIGITAL — First Count (OPEN→CLOSED) / Recount (CLOSED|RECOUNT→RECOUNT)
 ===================================================== */
 router.post("/", auth, async (req, res) => {
   const {
@@ -60,6 +66,13 @@ router.post("/", auth, async (req, res) => {
     counter_id,
     located_id
   } = req.body;
+
+  console.log('=== WHS DIGITAL POST PAYLOAD ===', {
+    tag_qr, whs_code, item_code, count_pcs, batch, remark, kualitas, counter_id, located_id,
+    user: req.user
+  });
+  console.log('req.user.name =', req.user.name);
+  console.log('req.user keys =', Object.keys(req.user));
 
   const db = await dbPromise;
 
@@ -82,9 +95,9 @@ router.post("/", auth, async (req, res) => {
       return res.status(403).json({ error: "Tag bukan untuk Anda" });
     }
 
-    if (tag.status === "CLOSED") {
+    if (tag.status !== "OPEN" && tag.status !== "CLOSED" && tag.status !== "RECOUNT") {
       await db.run("ROLLBACK");
-      return res.status(400).json({ error: "Tag sudah diinput" });
+      return res.status(400).json({ error: "Status tag tidak valid untuk input" });
     }
 
     /* ================= VALIDASI QTY ================= */
@@ -111,53 +124,89 @@ router.post("/", auth, async (req, res) => {
     const bvolume = Number(item?.bvolume || 0);
     const count_m3 = pcs * bvolume;
 
-    /* ================= INSERT WHS DIGITAL ================= */
-    await db.run(
-      `
-      INSERT INTO whs_digital (
-        tag_qr,
-        whs_code,
-        item_code,
-        description,
-        count_pcs,
-        count_m3,
-        batch,
-        remark,
-        kualitas,
-        counter_id,
-        located_id,
-        verificator_id,
-        created_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','+7 hours'))
-      `,
-      [
-        tag_qr,
-        whs_code,
-        item_code,
-        item?.description || "",
-        pcs,
-        count_m3,
-        batch || "",
-        remark || "",
-        kualitas || "",
-        counter_id,
-        located_id,
-        req.user.id
-      ]
-    );
+    /* ================= AMBIL NAMA LOKASI & VERIFICATOR ================= */
+    const locRow = located_id ? await db.get(`SELECT loc_name FROM located WHERE id = ?`, [located_id]) : null;
+    const location_name = locRow?.loc_name || "";
+    const userRow = await db.get(`SELECT name FROM verifiers WHERE id = ?`, [req.user.id]);
+    const verificator_name = userRow?.name || "Unknown";
 
-    /* ================= UPDATE STATUS ================= */
-    await db.run(
-      `
-      UPDATE sto_tags
-      SET status = 'CLOSED'
-      WHERE tag_qr = ?
-      `,
-      [tag_qr]
-    );
+    if (tag.status === "OPEN") {
+      /* ================= FIRST COUNT ================= */
+      await db.run(
+        `
+        INSERT INTO whs_digital (
+          tag_qr, whs_code, item_code, description,
+          count_pcs, count_m3,
+          first_count_pcs, first_count_m3,
+          batch, remark, kualitas,
+          counter_id, located_id, verificator_id,
+          created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','+7 hours'))
+        `,
+        [
+          tag_qr, whs_code, item_code, item?.description || "",
+          pcs, count_m3,
+          pcs, count_m3,
+          batch || "", remark || "", kualitas || "",
+          counter_id, located_id, req.user.id
+        ]
+      );
+
+      await db.run(
+        `UPDATE sto_tags SET status = 'CLOSED', scanned_at = datetime('now','+7 hours') WHERE tag_qr = ?`,
+        [tag_qr]
+      );
+
+    } else {
+      /* ================= RECOUNT (status CLOSED / RECOUNT) ================= */
+      await db.run(
+        `
+        UPDATE whs_digital SET
+          count_pcs = ?,
+          count_m3 = ?,
+          recount_pcs = ?,
+          recount_m3 = ?,
+          recount_by = ?,
+          recount_at = datetime('now','+7 hours'),
+          batch = ?,
+          remark = ?,
+          kualitas = ?
+        WHERE tag_qr = ?
+        `,
+        [
+          pcs, count_m3,
+          pcs, count_m3,
+          req.user.id,
+          batch || "", remark || "", kualitas || "",
+          tag_qr
+        ]
+      );
+
+      await db.run(
+        `UPDATE sto_tags SET status = 'RECOUNT' WHERE tag_qr = ?`,
+        [tag_qr]
+      );
+    }
 
     await db.run("COMMIT");
+
+    /* ================= INSERT ACTIVITY LOG (di luar transaction — gagal tidak apa) ================= */
+    const activityType = tag.status === "OPEN" ? "FIRST COUNT" : "RECOUNT";
+    try {
+      await db.run(
+        `INSERT INTO activity_log (tag_qr, whs_code, item_code, description, activity_type, pcs, m3, batch, kualitas, remark, location_name, verificator_name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','+7 hours'))`,
+        [tag_qr, whs_code, item_code, item?.description || "", activityType, pcs, count_m3, batch || "", kualitas || "", remark || "", location_name, verificator_name]
+      );
+    } catch (logErr) {
+      console.error('=== ACTIVITY_LOG INSERT GAGAL (tidak mempengaruhi whs_digital) ===');
+      console.error('activity_type:', activityType);
+      console.error('pcs:', pcs);
+      console.error('m3:', count_m3);
+      console.error('verificator_name:', verificator_name);
+      console.error('Error:', logErr.message);
+    }
 
     res.json({
       success: true,
@@ -167,12 +216,72 @@ router.post("/", auth, async (req, res) => {
   } catch (err) {
     await db.run("ROLLBACK");
 
-    console.error("POST WHS ERROR:", err);
+    console.error('=== WHS DIGITAL ERROR ===');
+    console.error('Full error:', err);
+    console.error('Message:', err.message);
+    console.error('Code:', err.code);
+    console.error('Errno:', err.errno);
+    if (err.message?.includes('NOT NULL')) {
+      console.error('DETAIL: NOT NULL constraint failed — kemungkinan ada field undefined');
+    }
+    if (err.message?.includes('SQLITE_CONSTRAINT')) {
+      console.error('DETAIL: SQLITE_CONSTRAINT — kemungkinan duplicate atau foreign key');
+    }
 
     res.status(500).json({
       error: "Gagal simpan WHS Digital",
       detail: err.message
     });
+  }
+});
+
+/* =====================================================
+   GET /api/whs/by-tag/:tagQr
+   AMBIL DATA WHS DIGITAL BERDASARKAN TAG QR (untuk recount)
+===================================================== */
+router.get("/by-tag/:tagQr", auth, async (req, res) => {
+  try {
+    const db = await dbPromise;
+    const row = await db.get(`
+      SELECT
+        w.id,
+        w.tag_qr,
+        w.whs_code,
+        w.item_code,
+        w.description,
+        w.count_pcs,
+        w.count_m3,
+        w.first_count_pcs,
+        w.first_count_m3,
+        w.recount_pcs,
+        w.recount_m3,
+        w.recount_by,
+        w.recount_at,
+        w.batch,
+        w.kualitas,
+        w.remark,
+        c.name AS counter_name,
+        v.name AS verificator_name,
+        l.loc_name AS location_name,
+        rv.name AS recount_by_name,
+        w.created_at
+      FROM whs_digital w
+      LEFT JOIN counters c ON c.id = w.counter_id
+      LEFT JOIN verifiers v ON v.id = w.verificator_id
+      LEFT JOIN located l ON l.id = w.located_id
+      LEFT JOIN verifiers rv ON rv.id = w.recount_by
+      WHERE w.tag_qr = ?
+    `, [req.params.tagQr]);
+
+    if (!row) {
+      return res.status(404).json({ error: "Data WHS Digital tidak ditemukan" });
+    }
+
+    res.json(row);
+
+  } catch (err) {
+    console.error("GET WHS BY TAG ERROR:", err);
+    res.status(500).json({ error: "Gagal mengambil data WHS Digital", detail: err.message });
   }
 });
 

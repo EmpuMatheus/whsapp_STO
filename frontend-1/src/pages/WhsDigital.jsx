@@ -91,7 +91,15 @@ export default function WhsDigital() {
   const [perUser, setPerUser] = useState([]);
   const [perWarehouse, setPerWarehouse] = useState([]);
   const [recent, setRecent] = useState([]);
+  const [verifiers, setVerifiers] = useState([]);
   const [loadingSummary, setLoadingSummary] = useState(true);
+
+  /* ================= RECENT ACTIVITY FILTERS ================= */
+  const [activitySearch, setActivitySearch] = useState("");
+  const [activityUser, setActivityUser] = useState("");
+  const [activityType, setActivityType] = useState("");
+  const [activityDateFrom, setActivityDateFrom] = useState("");
+  const [activityDateTo, setActivityDateTo] = useState("");
 
   useEffect(() => {
     const tagFromUrl = searchParams.get("tag");
@@ -113,11 +121,19 @@ export default function WhsDigital() {
   const loadDashboard = async () => {
     setLoadingSummary(true);
     try {
-      const res = await api.get("/dashboard/summary");
+      const params = new URLSearchParams();
+      if (activitySearch) params.set("search", activitySearch);
+      if (activityUser) params.set("user", activityUser);
+      if (activityType) params.set("activity_type", activityType);
+      if (activityDateFrom) params.set("date_from", activityDateFrom);
+      if (activityDateTo) params.set("date_to", activityDateTo);
+      const qs = params.toString();
+      const res = await api.get(`/dashboard/summary${qs ? "?" + qs : ""}`);
       const d = res.data || {};
       setSummary(d.stats || null);
       setPerUser(d.per_user || []);
       setPerWarehouse(d.per_warehouse || []);
+      setVerifiers(d.verifiers || []);
       setRecent(d.recent || []);
     } catch (e) {
       console.error("Dashboard load error:", e);
@@ -130,6 +146,10 @@ export default function WhsDigital() {
     loadDashboard();
     loadData();
   }, []);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [activitySearch, activityUser, activityType, activityDateFrom, activityDateTo]);
 
   useEffect(() => { setPage(1); }, [search]);
 
@@ -220,10 +240,11 @@ export default function WhsDigital() {
         {loadingSummary ? (
           <div className="text-center py-4 text-gray-400">Loading dashboard...</div>
         ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
             <StatCard label="Total Tags" value={stats.total_tags} color="bg-blue-500" icon="🏷" />
             <StatCard label="Open Tags" value={stats.open_tags} color="bg-amber-500" icon="📂" />
             <StatCard label="Completed Tags" value={stats.completed_tags} color="bg-green-500" icon="✅" />
+            <StatCard label="Recount Tags" value={stats.recount_tags} color="bg-purple-500" icon="🔄" />
             <StatCard label="Progress" value={`${stats.progress_pct}%`} color="bg-purple-500" icon="📊" />
             <StatCard label="Total User" value={stats.total_users} color="bg-cyan-500" icon="👥" />
             <StatCard label="Total Warehouse" value={stats.total_warehouses} color="bg-rose-500" icon="🏭" />
@@ -261,49 +282,114 @@ export default function WhsDigital() {
         )}
 
         {/* ================= RECENT ACTIVITY ================= */}
-        {recent.length > 0 && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
-            <h3 className="font-semibold text-gray-800 mb-4">Recent Activity</h3>
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
+            <h3 className="font-semibold text-gray-800">Recent Activity</h3>
+            {(activitySearch || activityUser || activityType || activityDateFrom || activityDateTo) && (
+              <button
+                onClick={() => { setActivitySearch(""); setActivityUser(""); setActivityType(""); setActivityDateFrom(""); setActivityDateTo(""); }}
+                className="text-xs text-red-600 hover:text-red-800 border border-red-300 px-3 py-1 rounded"
+              >
+                ✕ Reset Filter
+              </button>
+            )}
+          </div>
+
+          {/* ================= FILTER ROW ================= */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 mb-4">
+            <input
+              type="text"
+              placeholder="Cari Tag QR / Item / Deskripsi / User..."
+              value={activitySearch}
+              onChange={e => setActivitySearch(e.target.value)}
+              className="border rounded px-3 py-2 text-xs w-full"
+            />
+            <select
+              value={activityUser}
+              onChange={e => setActivityUser(e.target.value)}
+              className="border rounded px-3 py-2 text-xs w-full bg-white"
+            >
+              <option value="">Semua User</option>
+              {verifiers.map(v => (
+                <option key={v.id} value={v.name}>{v.name}</option>
+              ))}
+            </select>
+            <select
+              value={activityType}
+              onChange={e => setActivityType(e.target.value)}
+              className="border rounded px-3 py-2 text-xs w-full bg-white"
+            >
+              <option value="">Semua Aktivitas</option>
+              <option value="FIRST COUNT">First Count</option>
+              <option value="RECOUNT">Recount</option>
+            </select>
+            <input
+              type="date"
+              value={activityDateFrom}
+              onChange={e => setActivityDateFrom(e.target.value)}
+              className="border rounded px-3 py-2 text-xs w-full"
+              placeholder="Dari Tanggal"
+            />
+            <input
+              type="date"
+              value={activityDateTo}
+              onChange={e => setActivityDateTo(e.target.value)}
+              className="border rounded px-3 py-2 text-xs w-full"
+              placeholder="Sampai Tanggal"
+            />
+          </div>
+
+          {loadingSummary ? (
+            <div className="text-center py-6 text-gray-400">Memuat...</div>
+          ) : recent.length === 0 ? (
+            <p className="text-center text-gray-400 py-6">Tidak ada aktivitas ditemukan.</p>
+          ) : (
             <div className="overflow-x-auto max-h-80 overflow-y-auto">
               <table className="w-full text-xs">
                 <thead className="bg-gray-50 border-b sticky top-0">
                   <tr>
                     <th className="p-2 text-left whitespace-nowrap">Waktu</th>
+                    <th className="p-2 text-left">User</th>
+                    <th className="p-2 text-left">Aktivitas</th>
                     <th className="p-2 text-left">Tag QR</th>
-                    <th className="p-2 text-left">Warehouse</th>
+                    <th className="p-2 text-left">WH</th>
                     <th className="p-2 text-left">Item Code</th>
-                    <th className="p-2 text-left">Description</th>
+                    <th className="p-2 text-left max-w-[150px]">Description</th>
                     <th className="p-2 text-right">PCS</th>
                     <th className="p-2 text-left">Batch</th>
-                    <th className="p-2 text-left">Kualitas</th>
                     <th className="p-2 text-left">Lokasi</th>
-                    <th className="p-2 text-left">Remark</th>
-                    <th className="p-2 text-left">Counter</th>
-                    <th className="p-2 text-left">Verificator</th>
+                    <th className="p-2 text-left max-w-[120px]">Remark</th>
                   </tr>
                 </thead>
                 <tbody>
                   {recent.map(r => (
                     <tr key={r.id} className="border-t hover:bg-gray-50">
                       <td className="p-2 whitespace-nowrap">{new Date(r.created_at).toLocaleString("id-ID")}</td>
+                      <td className="p-2">{r.verificator_name || "-"}</td>
+                      <td className="p-2">
+                        <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
+                          r.activity_type === "FIRST COUNT"
+                            ? "bg-blue-100 text-blue-700"
+                            : "bg-purple-100 text-purple-700"
+                        }`}>
+                          {r.activity_type || "-"}
+                        </span>
+                      </td>
                       <td className="p-2 font-mono">{r.tag_qr}</td>
                       <td className="p-2">{r.whs_code || "-"}</td>
                       <td className="p-2">{r.item_code}</td>
                       <td className="p-2 max-w-[150px] truncate">{r.description || "-"}</td>
-                      <td className="p-2 text-right">{r.count_pcs ?? "-"}</td>
+                      <td className="p-2 text-right font-semibold">{r.pcs ?? "-"}</td>
                       <td className="p-2">{r.batch || "-"}</td>
-                      <td className="p-2">{r.kualitas || "-"}</td>
                       <td className="p-2">{r.location_name || "-"}</td>
                       <td className="p-2 max-w-[120px] truncate">{r.remark || "-"}</td>
-                      <td className="p-2">{r.counter_name || "-"}</td>
-                      <td className="p-2">{r.verificator_name || "-"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* ================= STOCK OPNAME SUMMARY ================= */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">

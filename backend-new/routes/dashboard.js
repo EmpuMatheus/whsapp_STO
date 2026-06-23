@@ -41,10 +41,55 @@ router.get("/summary", auth, async (req, res) => {
   try {
     const db = await dbPromise;
 
+    /* ================= FILTER PARAMS ================= */
+    const { search, user, activity_type, date_from, date_to } = req.query;
+    const hasFilters = search || user || activity_type || date_from || date_to;
+
+    /* ================= BUILD RECENT ACTIVITY QUERY ================= */
+    const logConditions = [];
+    const logParams = [];
+
+    if (search) {
+      const kw = `%${search}%`;
+      logConditions.push(`(tag_qr LIKE ? OR item_code LIKE ? OR description LIKE ? OR whs_code LIKE ? OR verificator_name LIKE ?)`);
+      logParams.push(kw, kw, kw, kw, kw);
+    }
+    if (user) {
+      logConditions.push(`verificator_name = ?`);
+      logParams.push(user);
+    }
+    if (activity_type) {
+      logConditions.push(`activity_type = ?`);
+      logParams.push(activity_type);
+    }
+    if (date_from) {
+      logConditions.push(`created_at >= ?`);
+      logParams.push(date_from);
+    }
+    if (date_to) {
+      logConditions.push(`created_at <= ?`);
+      logParams.push(date_to);
+    }
+
+    const logWhere = logConditions.length > 0 ? "WHERE " + logConditions.join(" AND ") : "";
+    const logLimit = hasFilters ? "" : "LIMIT 20";
+
+    const recentQuery = `
+      SELECT
+        id, tag_qr, whs_code, item_code, description,
+        activity_type, pcs, batch, kualitas, remark,
+        location_name, verificator_name, created_at
+      FROM activity_log
+      ${logWhere}
+      ORDER BY created_at DESC
+      ${logLimit}
+    `;
+
     const [
       tagStats,
       userStats,
       warehouseStats,
+      allVerifiers,
       recentActivity,
       users,
       warehouses
@@ -54,8 +99,9 @@ router.get("/summary", auth, async (req, res) => {
       db.get(`
         SELECT
           COUNT(*) AS total_tags,
-          SUM(CASE WHEN s.status = 'CLOSED' THEN 1 ELSE 0 END) AS completed_tags,
-          SUM(CASE WHEN s.status = 'OPEN' THEN 1 ELSE 0 END) AS open_tags
+          SUM(CASE WHEN s.status IN ('CLOSED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed_tags,
+          SUM(CASE WHEN s.status = 'OPEN' THEN 1 ELSE 0 END) AS open_tags,
+          SUM(CASE WHEN s.status = 'RECOUNT' THEN 1 ELSE 0 END) AS recount_tags
         FROM sto_tags s
       `),
 
@@ -65,7 +111,7 @@ router.get("/summary", auth, async (req, res) => {
           v.id AS user_id,
           v.name AS user_name,
           COUNT(s.id) AS total,
-          SUM(CASE WHEN s.status = 'CLOSED' THEN 1 ELSE 0 END) AS completed
+          SUM(CASE WHEN s.status IN ('CLOSED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed
         FROM verifiers v
         LEFT JOIN sto_tags s ON s.verificator_id = v.id
         GROUP BY v.id, v.name
@@ -78,35 +124,17 @@ router.get("/summary", auth, async (req, res) => {
         SELECT
           s.whs_code,
           COUNT(s.id) AS total,
-          SUM(CASE WHEN s.status = 'CLOSED' THEN 1 ELSE 0 END) AS completed
+          SUM(CASE WHEN s.status IN ('CLOSED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed
         FROM sto_tags s
         GROUP BY s.whs_code
         ORDER BY completed DESC
       `),
 
-      /* ── Recent Activity (20 latest) ── */
-      db.all(`
-        SELECT
-          w.id,
-          w.tag_qr,
-          w.whs_code,
-          w.item_code,
-          w.description,
-          w.count_pcs,
-          w.batch,
-          w.kualitas,
-          w.remark,
-          c.name AS counter_name,
-          v.name AS verificator_name,
-          l.loc_name AS location_name,
-          w.created_at
-        FROM whs_digital w
-        LEFT JOIN counters c ON c.id = w.counter_id
-        LEFT JOIN verifiers v ON v.id = w.verificator_id
-        LEFT JOIN located l ON l.id = w.located_id
-        ORDER BY w.created_at DESC
-        LIMIT 20
-      `),
+      /* ── All verifiers (untuk filter dropdown user) ── */
+      db.all(`SELECT id, name FROM verifiers ORDER BY name ASC`),
+
+      /* ── Recent Activity (dengan filter dinamis) ── */
+      db.all(recentQuery, logParams),
 
       /* ── Total Users ── */
       db.get(`SELECT COUNT(*) AS count FROM verifiers`),
@@ -119,6 +147,7 @@ router.get("/summary", auth, async (req, res) => {
       total_tags: tagStats?.total_tags || 0,
       completed_tags: tagStats?.completed_tags || 0,
       open_tags: tagStats?.open_tags || 0,
+      recount_tags: tagStats?.recount_tags || 0,
       progress_pct: tagStats?.total_tags > 0
         ? Math.round(((tagStats?.completed_tags || 0) / tagStats.total_tags) * 100)
         : 0,
@@ -145,6 +174,7 @@ router.get("/summary", auth, async (req, res) => {
       stats,
       per_user: perUser,
       per_warehouse: perWarehouse,
+      verifiers: allVerifiers || [],
       recent: recentActivity || []
     });
 

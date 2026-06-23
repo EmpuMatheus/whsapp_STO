@@ -26,7 +26,7 @@ router.post('/login', async (req, res) => {
     }
 
     const token = jwt.sign(
-      { id: row.id, username: row.username, role: row.role },
+      { id: row.id, username: row.username, role: row.role, name: row.name },
       JWT_SECRET,
       { expiresIn: "8h" }
     );

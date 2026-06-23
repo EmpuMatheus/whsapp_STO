@@ -131,6 +131,27 @@ async function initDB() {
     loc_name TEXT NOT NULL
     );
 
+    /* =======================
+       ACTIVITY LOG — untuk Recent Activity
+    ======================== */
+    CREATE TABLE IF NOT EXISTS activity_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tag_qr TEXT NOT NULL,
+      whs_code TEXT NOT NULL,
+      item_code TEXT NOT NULL,
+      description TEXT DEFAULT '',
+      activity_type TEXT NOT NULL,
+      pcs INTEGER NOT NULL,
+      m3 REAL NOT NULL,
+      batch TEXT DEFAULT '',
+      kualitas TEXT DEFAULT '',
+      remark TEXT DEFAULT '',
+      location_name TEXT DEFAULT '',
+      verificator_name TEXT NOT NULL,
+      created_at DATETIME DEFAULT (datetime('now','+7 hours'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_activity_log_created_at ON activity_log(created_at DESC);
 
   `);
 
@@ -212,6 +233,41 @@ async function initDB() {
   `);
   if (mig2.changes > 0) {
     console.log(`MIGRASI: ${mig2.changes} record tag_qr diupdate ke format 5 digit`);
+  }
+
+  /* =======================
+     MIGRASI: tambah kolom recount untuk whs_digital
+  ======================== */
+  const recountColumns = [
+    "first_count_pcs INTEGER",
+    "first_count_m3 REAL",
+    "recount_pcs INTEGER",
+    "recount_m3 REAL",
+    "recount_by INTEGER REFERENCES verifiers(id)",
+    "recount_at DATETIME"
+  ];
+  for (const colDef of recountColumns) {
+    try {
+      await db.exec(`ALTER TABLE whs_digital ADD COLUMN ${colDef}`);
+      console.log(`MIGRASI: kolom ${colDef.split(" ")[0]} ditambahkan`);
+    } catch {
+      // kolom sudah ada
+    }
+  }
+
+  /* =======================
+     MIGRASI: update status RECOUNT untuk data lama (jika ada)
+  ======================== */
+  const recountMig = await db.run(`
+    UPDATE sto_tags
+    SET status = 'RECOUNT'
+    WHERE status = 'CLOSED'
+      AND tag_qr IN (
+        SELECT tag_qr FROM whs_digital WHERE recount_pcs IS NOT NULL
+      )
+  `);
+  if (recountMig.changes > 0) {
+    console.log(`MIGRASI: ${recountMig.changes} record sto_tags diset status = RECOUNT`);
   }
 
   /* =======================

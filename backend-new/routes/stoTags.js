@@ -32,10 +32,6 @@ router.get("/by-qr/:tag", async (req, res) => {
       return res.status(404).json({ error: "Tag tidak ditemukan" });
     }
 
-    if (row.status === "CLOSED") {
-      return res.status(400).json({ error: "Tag sudah digunakan" });
-    }
-
     res.json(row);
 
   } catch (err) {

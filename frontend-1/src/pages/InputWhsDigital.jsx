@@ -27,6 +27,7 @@ export default function InputWhsDigital({ onClose, onSaved }) {
   const [form, setForm] = useState(emptyForm);
   const [showScanner, setShowScanner] = useState(false);
   const [loadingScan, setLoadingScan] = useState(false);
+  const [isRecount, setIsRecount] = useState(false);
 
   /* ================= LOAD DATA BY QR ================= */
   const loadByQR = async (qrText) => {
@@ -43,6 +44,19 @@ export default function InputWhsDigital({ onClose, onSaved }) {
       // 🔥 RESET FORM TOTAL (ANTI BUG)
       setForm(emptyForm);
 
+      // 🔥 CEK APAKAH INI RECOUNT
+      let existingData = {};
+      if (sto.status === "CLOSED" || sto.status === "RECOUNT") {
+        try {
+          const whsRes = await api.get(`/whs/by-tag/${qrText}`);
+          existingData = whsRes.data || {};
+        } catch {
+          // belum ada data whs_digital
+        }
+      }
+
+      setIsRecount(sto.status === "CLOSED" || sto.status === "RECOUNT");
+
       // 🔥 SET DATA BARU (QTY TETAP KOSONG)
       setForm({
         tag_qr: qrText,
@@ -53,9 +67,9 @@ export default function InputWhsDigital({ onClose, onSaved }) {
 
         qty_pcs: "", // ❗ WAJIB KOSONG
 
-        batch: "",
-        remark: "",
-        kualitas: "",
+        batch: existingData.batch || "",
+        remark: existingData.remark || "",
+        kualitas: existingData.kualitas || "",
 
         counter_id: sto.counter_id,
         counter_name: sto.counter_name,
@@ -146,7 +160,14 @@ export default function InputWhsDigital({ onClose, onSaved }) {
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
       <div className="bg-white w-full max-w-md p-4 rounded shadow">
-        <h3 className="font-bold text-lg mb-3">Input WHS Digital</h3>
+        <h3 className="font-bold text-lg mb-3">
+          {isRecount ? "Recount WHS Digital" : "Input WHS Digital"}
+          {isRecount && (
+            <span className="ml-2 text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded font-bold">
+              RECOUNT
+            </span>
+          )}
+        </h3>
 
         {/* SCAN BUTTON */}
         <button

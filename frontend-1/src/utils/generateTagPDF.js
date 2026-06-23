@@ -6,6 +6,7 @@ export async function generateTagPDF({
   verificator_name: fallbackVerificator,
   counter_name: fallbackCounter,
   location_name: fallbackLocation,
+  user_login,
 }) {
   const tagList = tags && tags.length > 0 ? tags : [];
   if (tagList.length === 0) return;
@@ -27,7 +28,7 @@ export async function generateTagPDF({
     const item_code = tag.item_code || parts[1];
     const description = tag.description || "";
     const counter_name = tag.counter_name || fallbackCounter || "";
-    const verificator_name = tag.verificator_name || fallbackVerificator || "";
+    const verificator_name = user_login || tag.verificator_name || fallbackVerificator || "";
     const location_name = tag.location_name || fallbackLocation || "";
 
     if (i === 0) {

@@ -30,6 +30,8 @@ router.get("/", auth, async (req, res) => {
       conditions.push("s.status = 'OPEN'");
     } else if (status === "CLOSED") {
       conditions.push("s.status = 'CLOSED'");
+    } else if (status === "RECOUNT") {
+      conditions.push("s.status = 'RECOUNT'");
     }
 
     if (located_id) {
@@ -50,7 +52,11 @@ router.get("/", auth, async (req, res) => {
         v.name AS verificator_name,
         c.name AS counter_name,
         l.loc_name AS location_name,
-        CASE WHEN s.status = 'CLOSED' THEN 'COMPLETED' ELSE 'OPEN' END AS status,
+        CASE
+          WHEN s.status = 'CLOSED' THEN 'COMPLETED'
+          WHEN s.status = 'RECOUNT' THEN 'RECOUNT'
+          ELSE 'OPEN'
+        END AS status,
         w.created_at AS scanned_at,
         s.created_at
       FROM sto_tags s
@@ -70,11 +76,12 @@ router.get("/", auth, async (req, res) => {
     const total = rows.length;
     const completed = rows.filter(r => r.status === "COMPLETED").length;
     const pending = rows.filter(r => r.status === "OPEN").length;
-    const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
+    const recount = rows.filter(r => r.status === "RECOUNT").length;
+    const percentage = total > 0 ? Math.round(((completed + recount) / total) * 100) : 0;
 
     res.json({
       tags: rows,
-      summary: { total, completed, pending, percentage }
+      summary: { total, completed, pending, recount, percentage }
     });
 
   } catch (e) {

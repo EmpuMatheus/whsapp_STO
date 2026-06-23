@@ -93,9 +93,10 @@ export default function StoTags() {
                 onChange={e => setSelectedStatus(e.target.value)}
                 className="border p-2 rounded w-full bg-white"
               >
-                <option value="">Semua Status</option>
-                <option value="OPEN">OPEN</option>
-                <option value="CLOSED">CLOSED</option>
+              <option value="">Semua Status</option>
+              <option value="OPEN">OPEN</option>
+              <option value="CLOSED">CLOSED</option>
+              <option value="RECOUNT">RECOUNT</option>
               </select>
             </div>
 
@@ -117,7 +118,7 @@ export default function StoTags() {
         </div>
 
         {/* ================= DASHBOARD CARDS ================= */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 mb-6">
           <div className="bg-white rounded shadow p-5 border-l-4 border-blue-500">
             <p className="text-sm text-gray-500 uppercase tracking-wide">Total Tags</p>
             <p className="text-3xl font-bold text-blue-600 mt-1">{total}</p>
@@ -129,6 +130,10 @@ export default function StoTags() {
           <div className="bg-white rounded shadow p-5 border-l-4 border-amber-500">
             <p className="text-sm text-gray-500 uppercase tracking-wide">Pending Tags</p>
             <p className="text-3xl font-bold text-amber-600 mt-1">{pending}</p>
+          </div>
+          <div className="bg-white rounded shadow p-5 border-l-4 border-purple-500">
+            <p className="text-sm text-gray-500 uppercase tracking-wide">Recount Tags</p>
+            <p className="text-3xl font-bold text-purple-600 mt-1">{summary.recount || 0}</p>
           </div>
           <div className="bg-white rounded shadow p-5 border-l-4 border-purple-500">
             <p className="text-sm text-gray-500 uppercase tracking-wide">Completion %</p>
@@ -175,6 +180,8 @@ export default function StoTags() {
                           className={`px-2 py-1 rounded text-xs font-bold ${
                             r.status === "COMPLETED"
                               ? "bg-green-100 text-green-700"
+                              : r.status === "RECOUNT"
+                              ? "bg-purple-100 text-purple-700"
                               : "bg-yellow-100 text-yellow-700"
                           }`}
                         >
