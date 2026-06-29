@@ -18,6 +18,7 @@ const stoTagsRoutes = require("./routes/stoTags");
 const ListTagsRoutes = require("./routes/listTags");
 const locatedRoutes = require("./routes/located");
 const dashboardRoutes = require("./routes/dashboard");
+const generateRoutes = require("./routes/generate");
 
 const app = express();
 app.set("trust proxy", true);
@@ -42,6 +43,7 @@ app.use("/api/sto-tags", stoTagsRoutes);
 app.use("/api/list-tags", ListTagsRoutes);
 app.use("/api/located", locatedRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/generate", generateRoutes);
 
 /* ======= HTTPS SERVER ======= */
 const sslPath = path.join(__dirname, "ssl");

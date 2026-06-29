@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import api from "../api";
 import Navbar from "../components/Navbar";
+import { generateTagPDF } from "../utils/generateTagPDF";
 
 export default function StoTags() {
   const currentUser = JSON.parse(localStorage.getItem("user") || "null");
@@ -14,6 +15,8 @@ export default function StoTags() {
   const [selectedStatus, setSelectedStatus] = useState("");
   const [selectedLocationId, setSelectedLocationId] = useState("");
   const [loading, setLoading] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [selectAll, setSelectAll] = useState(false);
 
   useEffect(() => {
     if (isAdmin) {
@@ -49,6 +52,46 @@ export default function StoTags() {
   useEffect(() => {
     load();
   }, [selectedUserId, selectedStatus, selectedLocationId]);
+
+  /* ================= SELECT ALL ================= */
+  const handleSelectAll = () => {
+    if (selectAll) {
+      setSelectedIds(new Set());
+      setSelectAll(false);
+    } else {
+      const allIds = filteredRows.map(r => r.id);
+      setSelectedIds(new Set(allIds));
+      setSelectAll(true);
+    }
+  };
+
+  const toggleSelect = (id) => {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setSelectedIds(next);
+    setSelectAll(false);
+  };
+
+  /* ================= MULTI PRINT (Admin Only) ================= */
+  const handleMultiPrint = async () => {
+    if (selectedIds.size === 0) {
+      alert("Silakan pilih minimal 1 tag untuk dicetak.");
+      return;
+    }
+    const selectedTags = rows.filter(r => selectedIds.has(r.id));
+    const tagsData = selectedTags.map(r => ({
+      tag_qr: r.tag_qr,
+      whs_code: r.whs_code,
+      item_code: r.item_code,
+      description: r.description,
+      counter_name: r.counter_name,
+      verificator_name: r.verificator_name,
+      location_name: r.location_name
+    }));
+    await generateTagPDF({ tags: tagsData });
+  };
+
+  const filteredRows = rows;
 
   const total = summary.total || 0;
   const completed = summary.completed || 0;
@@ -95,7 +138,9 @@ export default function StoTags() {
               >
               <option value="">Semua Status</option>
               <option value="OPEN">OPEN</option>
-              <option value="CLOSED">CLOSED</option>
+              <option value="COMPLETED">COMPLETED</option>
+              <option value="RECOUNT_REQUEST">RECOUNT REQUEST</option>
+              <option value="APPROVAL_SUCCESS">APPROVAL SUCCESS</option>
               <option value="RECOUNT">RECOUNT</option>
               </select>
             </div>
@@ -118,7 +163,7 @@ export default function StoTags() {
         </div>
 
         {/* ================= DASHBOARD CARDS ================= */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-4 mb-6">
           <div className="bg-white rounded shadow p-5 border-l-4 border-blue-500">
             <p className="text-sm text-gray-500 uppercase tracking-wide">Total Tags</p>
             <p className="text-3xl font-bold text-blue-600 mt-1">{total}</p>
@@ -131,6 +176,10 @@ export default function StoTags() {
             <p className="text-sm text-gray-500 uppercase tracking-wide">Pending Tags</p>
             <p className="text-3xl font-bold text-amber-600 mt-1">{pending}</p>
           </div>
+          <div className="bg-white rounded shadow p-5 border-l-4 border-orange-500">
+            <p className="text-sm text-gray-500 uppercase tracking-wide">Recount Request</p>
+            <p className="text-3xl font-bold text-orange-600 mt-1">{summary.recountRequest || 0}</p>
+          </div>
           <div className="bg-white rounded shadow p-5 border-l-4 border-purple-500">
             <p className="text-sm text-gray-500 uppercase tracking-wide">Recount Tags</p>
             <p className="text-3xl font-bold text-purple-600 mt-1">{summary.recount || 0}</p>
@@ -141,6 +190,19 @@ export default function StoTags() {
           </div>
         </div>
 
+        {/* ================= MULTI PRINT (Admin Only) ================= */}
+        {isAdmin && (
+          <div className="flex justify-end mb-3">
+            <button
+              onClick={handleMultiPrint}
+              disabled={selectedIds.size === 0}
+              className="bg-gray-700 text-white px-4 py-2 rounded whitespace-nowrap disabled:opacity-40 text-sm font-semibold"
+            >
+              🖨 Print Tag ({selectedIds.size})
+            </button>
+          </div>
+        )}
+
         {/* ================= TABLE ================= */}
         <div className="bg-white rounded shadow overflow-x-auto">
           {loading ? (
@@ -148,21 +210,32 @@ export default function StoTags() {
           ) : (
             <table className="w-full text-sm">
               <thead className="bg-gray-100 border-b">
-                <tr>
-                  <th className="p-2 text-left">#</th>
-                  <th className="p-2 text-left">Tag QR</th>
-                  <th className="p-2 text-left">Description</th>
-                  <th className="p-2 text-left">Counter</th>
-                  <th className="p-2 text-left">Location</th>
-                  <th className="p-2 text-left">User</th>
-                  <th className="p-2 text-center">Status</th>
-                  <th className="p-2 text-left">Scanned At</th>
-                </tr>
+                  <tr>
+                    <th className="p-2 text-left">#</th>
+                    <th className="p-2 text-left">Tag QR</th>
+                    <th className="p-2 text-left">Description</th>
+                    <th className="p-2 text-left">Counter</th>
+                    <th className="p-2 text-left">Location</th>
+                    <th className="p-2 text-left">User</th>
+                    <th className="p-2 text-center">Status</th>
+                    <th className="p-2 text-left">Scanned At</th>
+                    {isAdmin && <th className="p-2 text-center">Action</th>}
+                    {isAdmin && (
+                      <th className="p-2 w-12 text-center">
+                        <input
+                          type="checkbox"
+                          checked={selectAll && rows.length > 0}
+                          onChange={handleSelectAll}
+                          className="cursor-pointer w-4 h-4"
+                        />
+                      </th>
+                    )}
+                  </tr>
               </thead>
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-6 text-center text-gray-500">
+                    <td colSpan={isAdmin ? 10 : 8} className="p-6 text-center text-gray-500">
                       Tidak ada data
                     </td>
                   </tr>
@@ -180,19 +253,82 @@ export default function StoTags() {
                           className={`px-2 py-1 rounded text-xs font-bold ${
                             r.status === "COMPLETED"
                               ? "bg-green-100 text-green-700"
+                              : r.status === "RECOUNT_REQUEST"
+                              ? "bg-orange-100 text-orange-700"
+                              : r.status === "APPROVAL_SUCCESS"
+                              ? "bg-blue-100 text-blue-700"
                               : r.status === "RECOUNT"
                               ? "bg-purple-100 text-purple-700"
                               : "bg-yellow-100 text-yellow-700"
                           }`}
                         >
-                          {r.status}
+                          {r.status === "APPROVAL_SUCCESS" ? "APPROVAL SUCCESS" : r.status}
                         </span>
+                        {r.approval_status === "PENDING" && (
+                          <span className="block text-xs text-orange-600 mt-0.5">Menunggu Approval</span>
+                        )}
                       </td>
                       <td className="p-2 text-xs">
                         {r.scanned_at
                           ? new Date(r.scanned_at).toLocaleString("id-ID")
                           : "-"}
                       </td>
+                      {isAdmin && (
+                        <td className="p-2 text-center">
+                          {r.status === "RECOUNT_REQUEST" && r.approval_status === "PENDING" ? (
+                            <div className="flex gap-1 justify-center">
+                              <button
+                                onClick={async () => {
+                                  if (!confirm(`Approve recount untuk tag ${r.tag_qr}?`)) return;
+                                  try {
+                                    await api.post("/sto-tags/approve-recount", { tag_qr: r.tag_qr });
+                                    alert("Recount disetujui");
+                                    load();
+                                  } catch (err) {
+                                    alert(err.response?.data?.error || "Gagal approve");
+                                  }
+                                }}
+                                className="bg-green-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-green-700"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  if (!confirm(`Tolak recount untuk tag ${r.tag_qr}?`)) return;
+                                  try {
+                                    await api.post("/sto-tags/reject-recount", { tag_qr: r.tag_qr });
+                                    alert("Permintaan recount ditolak");
+                                    load();
+                                  } catch (err) {
+                                    alert(err.response?.data?.error || "Gagal reject");
+                                  }
+                                }}
+                                className="bg-red-600 text-white px-2 py-1 rounded text-xs font-bold hover:bg-red-700"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          ) : r.status === "APPROVAL_SUCCESS" ? (
+                            <span className="text-xs text-blue-600 font-semibold">Approved</span>
+                          ) : r.status === "RECOUNT" && r.approval_status === "APPROVED" ? (
+                            <span className="text-xs text-green-600 font-semibold">Approved</span>
+                          ) : r.approval_status === "REJECTED" ? (
+                            <span className="text-xs text-red-600 font-semibold">Rejected</span>
+                          ) : (
+                            <span className="text-xs text-gray-400">-</span>
+                          )}
+                        </td>
+                      )}
+                      {isAdmin && (
+                        <td className="p-2 text-center">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(r.id)}
+                            onChange={() => toggleSelect(r.id)}
+                            className="cursor-pointer w-4 h-4"
+                          />
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}

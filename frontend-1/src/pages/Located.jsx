@@ -26,6 +26,17 @@ export default function Located() {
     load();
   }, []);
 
+  /* ================= GENERATE DEFAULT ================= */
+  const generateDefault = async () => {
+    try {
+      const res = await api.post("/located/generate-default");
+      alert(res.data?.message || "OK");
+      load();
+    } catch (e) {
+      alert(e.response?.data?.error || e.message);
+    }
+  };
+
   /* ================= ADD ================= */
   const addLocated = async () => {
     if (!locCode || !locName) {
@@ -85,6 +96,12 @@ export default function Located() {
             className="bg-green-600 text-white px-4 rounded"
           >
             Add
+          </button>
+          <button
+            onClick={generateDefault}
+            className="bg-blue-600 text-white px-4 rounded"
+          >
+            Generate Default Location
           </button>
         </div>
 

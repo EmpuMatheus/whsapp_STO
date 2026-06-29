@@ -184,4 +184,58 @@ router.get("/summary", auth, async (req, res) => {
   }
 });
 
+/**
+ * GET /api/dashboard/location-progress — Progress per location
+ */
+router.get("/location-progress", auth, async (req, res) => {
+  try {
+    const db = await dbPromise;
+
+    const [locationStats, verificatorAssignments] = await Promise.all([
+      db.all(`
+        SELECT
+          l.id AS located_id,
+          l.loc_code,
+          l.loc_name,
+          COUNT(s.id) AS total_tags,
+          SUM(CASE WHEN s.status IN ('CLOSED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed_tags,
+          SUM(CASE WHEN s.status = 'OPEN' THEN 1 ELSE 0 END) AS open_tags,
+          SUM(CASE WHEN s.status = 'RECOUNT' THEN 1 ELSE 0 END) AS recount_tags
+        FROM located l
+        LEFT JOIN sto_tags s ON s.located_id = l.id
+        GROUP BY l.id, l.loc_name
+        ORDER BY l.loc_name ASC
+      `),
+      db.all(`
+        SELECT
+          s.located_id,
+          v.id AS verificator_id,
+          v.name AS verificator_name,
+          COUNT(s.id) AS tag_count
+        FROM sto_tags s
+        JOIN verifiers v ON v.id = s.verificator_id
+        WHERE s.located_id IS NOT NULL
+        GROUP BY s.located_id, v.id, v.name
+        ORDER BY s.located_id, tag_count DESC
+      `)
+    ]);
+
+    const grouped = (locationStats || []).map(loc => {
+      const assignments = (verificatorAssignments || [])
+        .filter(a => a.located_id === loc.located_id)
+        .map(a => ({
+          verificator_id: a.verificator_id,
+          verificator_name: a.verificator_name,
+          tag_count: a.tag_count
+        }));
+      return { ...loc, assignments };
+    });
+
+    res.json(grouped);
+  } catch (e) {
+    console.error("LOCATION PROGRESS ERROR:", e);
+    res.status(500).json({ error: "Failed load location progress", detail: e.message });
+  }
+});
+
 module.exports = router;

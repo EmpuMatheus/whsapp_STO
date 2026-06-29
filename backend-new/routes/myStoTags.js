@@ -64,11 +64,17 @@ router.post("/:id/scan", auth, async (req, res) => {
     const db = await dbPromise;
 
     const tag = await db.get(
-      `SELECT * FROM sto_tags WHERE id = ? AND verificator_id = ?`,
-      [req.params.id, req.user.id]
+      `SELECT * FROM sto_tags WHERE id = ?`,
+      [req.params.id]
     );
 
     if (!tag) {
+      return res.status(404).json({
+        error: "Tag tidak ditemukan"
+      });
+    }
+
+    if (req.user.role !== 'admin' && tag.verificator_id !== req.user.id) {
       return res.status(403).json({
         error: "Tag tidak ditemukan / bukan milikmu"
       });
@@ -137,11 +143,15 @@ router.put("/:id/input", auth, async (req, res) => {
     }
 
     const tag = await db.get(
-      `SELECT * FROM sto_tags WHERE id = ? AND verificator_id = ?`,
-      [req.params.id, req.user.id]
+      `SELECT * FROM sto_tags WHERE id = ?`,
+      [req.params.id]
     );
 
     if (!tag) {
+      return res.status(404).json({ error: "Tag tidak ditemukan" });
+    }
+
+    if (req.user.role !== 'admin' && tag.verificator_id !== req.user.id) {
       return res.status(403).json({ error: "Tag tidak valid" });
     }
 

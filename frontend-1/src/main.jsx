@@ -13,11 +13,13 @@ import Warehouses from "./pages/Warehouses";
 import Counters from "./pages/Counters";
 
 import WhsDigital from "./pages/WhsDigital";
+import InputWhsDigital from "./pages/InputWhsDigital";
 import ItemOnHand from "./pages/ItemOnHand";
 
 import MyStoTags from "./pages/MyStoTags";
 import StoTags from "./pages/StoTags";
 import Located from "./pages/Located";
+import GenerateTags from "./pages/GenerateTags";
 import ProtectedRoute from "./components/ProtectedRoute";
 
 import "./index.css";
@@ -110,12 +112,28 @@ function App() {
           }
         />
 
-        {/* ================= WHS DIGITAL (admin only) ================= */}
+        {/* ================= WHS DIGITAL ================= */}
         <Route
           path="/whs"
           element={
-            <ProtectedRoute adminOnly>
+            <ProtectedRoute>
               <WhsDigital />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/input-whs-digital"
+          element={
+            <ProtectedRoute>
+              <InputWhsDigital />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/generate"
+          element={
+            <ProtectedRoute adminOnly>
+              <GenerateTags />
             </ProtectedRoute>
           }
         />

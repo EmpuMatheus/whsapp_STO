@@ -6,7 +6,7 @@ const auth = require("../middleware/authMiddleware"); // ✅ tambah ini
 /* =====================================================
    GET STO TAG BY QR
 ===================================================== */
-router.get("/by-qr/:tag", async (req, res) => {
+router.get("/by-qr/:tag", auth, async (req, res) => {
   try {
     const db = await dbPromise;
     const tag_qr = req.params.tag;
@@ -32,6 +32,24 @@ router.get("/by-qr/:tag", async (req, res) => {
       return res.status(404).json({ error: "Tag tidak ditemukan" });
     }
 
+    /* ================= VALIDASI KEPEMILIKAN ================= */
+    if (req.user.role !== 'admin' && row.verificator_id !== req.user.id) {
+      try {
+        await db.run(
+          `INSERT INTO access_log (tag_qr, whs_code, item_code, user_id, user_name, owner_name, action)
+           VALUES (?, ?, ?, ?, ?, ?, 'UNAUTHORIZED SCAN')`,
+          [row.tag_qr, row.whs_code, row.item_code, req.user.id, req.user.name, row.verificator_name]
+        );
+      } catch (logErr) {
+        console.error("ACCESS_LOG insert error:", logErr.message);
+      }
+
+      return res.status(403).json({
+        error: "Tag bukan milik Anda",
+        owner_name: row.verificator_name
+      });
+    }
+
     res.json(row);
 
   } catch (err) {
@@ -54,6 +72,8 @@ router.get("/my", auth, async (req, res) => {
       SELECT 
         s.id,
         s.tag_qr,
+        s.whs_code,
+        s.item_code,
 
         COALESCE(ioh.description, '-') AS description,
 
@@ -61,8 +81,17 @@ router.get("/my", auth, async (req, res) => {
         l.loc_name as location_name,
 
         s.status,
+        s.approval_status,
+        s.recount_requested_at,
+        s.recount_admin_id,
+        adm.name AS recount_admin_name,
+
         s.created_at,
-        s.scanned_at
+        s.scanned_at,
+
+        wd.count_pcs,
+        wd.first_count_pcs,
+        wd.recount_pcs
 
       FROM sto_tags s
 
@@ -73,8 +102,12 @@ router.get("/my", auth, async (req, res) => {
       LEFT JOIN counters c ON s.counter_id = c.id
       LEFT JOIN located l ON s.located_id = l.id
 
+      LEFT JOIN whs_digital wd ON wd.tag_qr = s.tag_qr
+
+      LEFT JOIN verifiers adm ON adm.id = s.recount_admin_id
+
       WHERE s.verificator_id = ?
-      ORDER BY s.created_at DESC
+      ORDER BY s.seq ASC
       `,
       [verificator_id]
     );
@@ -243,6 +276,197 @@ router.put("/scan-by-tag", async (req, res) => {
     res.status(500).json({
       error: "Failed update scan"
     });
+  }
+});
+
+/* =====================================================
+   GET ADMINS — daftar user role admin
+===================================================== */
+router.get("/admins", auth, async (req, res) => {
+  try {
+    const db = await dbPromise;
+    const rows = await db.all(
+      `SELECT id, name FROM verifiers WHERE role = 'admin' ORDER BY name ASC`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error("GET ADMINS ERROR:", err);
+    res.status(500).json({ error: "Gagal mengambil daftar admin" });
+  }
+});
+
+/* =====================================================
+   REQUEST RECOUNT — operator mengajukan recount
+===================================================== */
+router.post("/request-recount", auth, async (req, res) => {
+  const { tag_qr, admin_id } = req.body;
+
+  if (!tag_qr || !admin_id) {
+    return res.status(400).json({ error: "tag_qr dan admin_id wajib diisi" });
+  }
+
+  try {
+    const db = await dbPromise;
+
+    const tag = await db.get(`SELECT * FROM sto_tags WHERE tag_qr = ?`, [tag_qr]);
+    if (!tag) {
+      return res.status(404).json({ error: "Tag tidak ditemukan" });
+    }
+
+    if (tag.status !== "COMPLETED") {
+      return res.status(400).json({ error: "Hanya tag berstatus COMPLETED yang bisa diajukan recount" });
+    }
+
+    await db.run(
+      `
+      UPDATE sto_tags SET
+        status = 'RECOUNT_REQUEST',
+        approval_status = 'PENDING',
+        recount_requested_by = ?,
+        recount_requested_at = datetime('now','+7 hours'),
+        recount_admin_id = ?
+      WHERE tag_qr = ?
+      `,
+      [req.user.id, admin_id, tag_qr]
+    );
+
+    /* ================= ACTIVITY LOG ================= */
+    try {
+      const userRow = await db.get(`SELECT name FROM verifiers WHERE id = ?`, [req.user.id]);
+      const adminRow = await db.get(`SELECT name FROM verifiers WHERE id = ?`, [admin_id]);
+      const whsRow = await db.get(`SELECT count_pcs, location_name FROM whs_digital WHERE tag_qr = ?`, [tag_qr]);
+      const pcs = whsRow?.count_pcs || 0;
+      const locationName = whsRow?.location_name || "";
+      const adminName = adminRow?.name || "Unknown";
+      const operatorName = userRow?.name || req.user.name;
+      await db.run(
+        `INSERT INTO activity_log (tag_qr, whs_code, item_code, description, activity_type, pcs, m3, batch, kualitas, remark, location_name, verificator_name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, '', '', ?, ?, ?, datetime('now','+7 hours'))`,
+        [tag_qr, tag.whs_code, tag.item_code, tag.item_code || '', 'REQUEST_RECOUNT', pcs, `Request recount to ${adminName}`, locationName, operatorName]
+      );
+    } catch (logErr) {
+      console.error("ACTIVITY_LOG insert error:", logErr.message);
+    }
+
+    res.json({ success: true, message: "Permintaan recount berhasil dikirim" });
+
+  } catch (err) {
+    console.error("REQUEST RECOUNT ERROR:", err);
+    res.status(500).json({ error: "Gagal mengajukan recount" });
+  }
+});
+
+/* =====================================================
+   APPROVE RECOUNT — admin menyetujui recount
+===================================================== */
+router.post("/approve-recount", auth, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: "Hanya admin yang bisa approve recount" });
+  }
+
+  const { tag_qr } = req.body;
+  if (!tag_qr) {
+    return res.status(400).json({ error: "tag_qr wajib diisi" });
+  }
+
+  try {
+    const db = await dbPromise;
+
+    const tag = await db.get(`SELECT * FROM sto_tags WHERE tag_qr = ?`, [tag_qr]);
+    if (!tag) {
+      return res.status(404).json({ error: "Tag tidak ditemukan" });
+    }
+
+    if (tag.status !== "RECOUNT_REQUEST" || tag.approval_status !== "PENDING") {
+      return res.status(400).json({ error: "Tag tidak dalam status menunggu approval" });
+    }
+
+    await db.run(
+      `
+      UPDATE sto_tags SET
+        status = 'APPROVAL_SUCCESS',
+        approval_status = 'APPROVED',
+        recount_approved_by = ?,
+        recount_approved_at = datetime('now','+7 hours')
+      WHERE tag_qr = ?
+      `,
+      [req.user.id, tag_qr]
+    );
+
+    /* ================= ACTIVITY LOG ================= */
+    try {
+      const whsRow = await db.get(`SELECT count_pcs FROM whs_digital WHERE tag_qr = ?`, [tag_qr]);
+      const pcs = whsRow?.count_pcs || 0;
+      await db.run(
+        `INSERT INTO activity_log (tag_qr, whs_code, item_code, description, activity_type, pcs, m3, batch, kualitas, remark, location_name, verificator_name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, '', '', ?, '', ?, datetime('now','+7 hours'))`,
+        [tag_qr, tag.whs_code, tag.item_code, tag.item_code || '', 'APPROVE_RECOUNT', pcs, `Approved by ${req.user.name}`, req.user.name]
+      );
+    } catch (logErr) {
+      console.error("ACTIVITY_LOG insert error:", logErr.message);
+    }
+
+    res.json({ success: true, message: "Recount disetujui" });
+
+  } catch (err) {
+    console.error("APPROVE RECOUNT ERROR:", err);
+    res.status(500).json({ error: "Gagal approve recount" });
+  }
+});
+
+/* =====================================================
+   REJECT RECOUNT — admin menolak recount
+===================================================== */
+router.post("/reject-recount", auth, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: "Hanya admin yang bisa reject recount" });
+  }
+
+  const { tag_qr } = req.body;
+  if (!tag_qr) {
+    return res.status(400).json({ error: "tag_qr wajib diisi" });
+  }
+
+  try {
+    const db = await dbPromise;
+
+    const tag = await db.get(`SELECT * FROM sto_tags WHERE tag_qr = ?`, [tag_qr]);
+    if (!tag) {
+      return res.status(404).json({ error: "Tag tidak ditemukan" });
+    }
+
+    if (tag.status !== "RECOUNT_REQUEST" || tag.approval_status !== "PENDING") {
+      return res.status(400).json({ error: "Tag tidak dalam status menunggu approval" });
+    }
+
+    await db.run(
+      `
+      UPDATE sto_tags SET
+        status = 'COMPLETED',
+        approval_status = 'REJECTED',
+        recount_rejected_by = ?,
+        recount_rejected_at = datetime('now','+7 hours')
+      WHERE tag_qr = ?
+      `,
+      [req.user.id, tag_qr]
+    );
+
+    /* ================= ACTIVITY LOG ================= */
+    try {
+      await db.run(
+        `INSERT INTO activity_log (tag_qr, whs_code, item_code, description, activity_type, pcs, m3, batch, kualitas, remark, location_name, verificator_name, created_at)
+         VALUES (?, ?, ?, ?, ?, 0, 0, '', '', ?, '', ?, datetime('now','+7 hours'))`,
+        [tag_qr, tag.whs_code, tag.item_code, tag.item_code || '', 'REJECT_RECOUNT', `Rejected by ${req.user.name}`, req.user.name]
+      );
+    } catch (logErr) {
+      console.error("ACTIVITY_LOG insert error:", logErr.message);
+    }
+
+    res.json({ success: true, message: "Permintaan recount ditolak" });
+
+  } catch (err) {
+    console.error("REJECT RECOUNT ERROR:", err);
+    res.status(500).json({ error: "Gagal reject recount" });
   }
 });
 

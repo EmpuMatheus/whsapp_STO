@@ -76,28 +76,19 @@ export default function PrintAssignStoTagModal({ open, onClose, item }) {
         locations.find((l) => l.id == locatedId)?.loc_name || "-";
 
       /* ================= GENERATE PDF ================= */
-      console.log('PDF DATA', {
-        tags: createdTags,
-        verificator_name: verificatorName,
-        counter_name: counterName,
-        location_name: locationName,
-      });
-
-      console.log('VERIFICATOR DEBUG', {
-        verificators,
-        verificatorId,
-        findResult: verificators.find((v) => v.id == verificatorId),
-      });
-
-      generateTagPDF({
+      const pdfTags = createdTags.map(t => ({
+        tag_qr: t.tag_qr,
         whs_code: item.whs_code,
         item_code: item.item_code,
         description: item.description,
-        tags: createdTags,
-        verificator_name: verificatorName,
         counter_name: counterName,
+        verificator_name: verificatorName,
         location_name: locationName,
-      });
+      }));
+
+      console.log('PDF DATA', pdfTags);
+
+      generateTagPDF({ tags: pdfTags });
 
       onClose();
     } catch (err) {

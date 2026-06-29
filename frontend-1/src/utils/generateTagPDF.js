@@ -1,22 +1,9 @@
 import jsPDF from "jspdf";
 import QRCode from "qrcode";
 
-export async function generateTagPDF({
-  tags,
-  verificator_name: fallbackVerificator,
-  counter_name: fallbackCounter,
-  location_name: fallbackLocation,
-  user_login,
-}) {
+export async function generateTagPDF({ tags }) {
   const tagList = tags && tags.length > 0 ? tags : [];
   if (tagList.length === 0) return;
-
-  console.log('GENERATE PDF INPUT', {
-    tags,
-    verificator_name: fallbackVerificator,
-    counter_name: fallbackCounter,
-    location_name: fallbackLocation,
-  });
 
   let doc = null;
 
@@ -27,9 +14,9 @@ export async function generateTagPDF({
     const whs_code = tag.whs_code || parts[0];
     const item_code = tag.item_code || parts[1];
     const description = tag.description || "";
-    const counter_name = tag.counter_name || fallbackCounter || "";
-    const verificator_name = user_login || tag.verificator_name || fallbackVerificator || "";
-    const location_name = tag.location_name || fallbackLocation || "";
+    const counter_name = tag.counter_name || "";
+    const verificator_name = tag.verificator_name || "";
+    const location_name = tag.location_name || "";
 
     if (i === 0) {
       doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [100, 80] });
@@ -89,9 +76,9 @@ export async function generateTagPDF({
     doc.text("Located", col3 + 10, tableY + 4, { align: "center" });
 
     doc.setFont("helvetica", "bold");
-    doc.text(counter_name || "-", col1 + 12, tableY + 12, { align: "center" });
-    doc.text(verificator_name || "-", col2 + 14, tableY + 12, { align: "center" });
-    doc.text(location_name || "-", col3 + 12, tableY + 12, { align: "center" });
+    doc.text(counter_name || "", col1 + 12, tableY + 12, { align: "center" });
+    doc.text(verificator_name || "", col2 + 14, tableY + 12, { align: "center" });
+    doc.text(location_name || "", col3 + 12, tableY + 12, { align: "center" });
 
     /* ================= FOOTER ================= */
     const fy = tableY + rowHeight + 2;

@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from "react";
 import api from "../api";
 import { Html5QrcodeScanner } from "html5-qrcode";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 
-export default function InputWhsDigital({ onClose, onSaved }) {
+export default function InputWhsDigital() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.state?.from || '/whs';
   const [searchParams] = useSearchParams();
   const tagFromUrl = searchParams.get("tag");
 
@@ -28,6 +31,8 @@ export default function InputWhsDigital({ onClose, onSaved }) {
   const [showScanner, setShowScanner] = useState(false);
   const [loadingScan, setLoadingScan] = useState(false);
   const [isRecount, setIsRecount] = useState(false);
+  const [tagStatus, setTagStatus] = useState(null);
+  const [ownershipError, setOwnershipError] = useState(null);
 
   /* ================= LOAD DATA BY QR ================= */
   const loadByQR = async (qrText) => {
@@ -44,9 +49,22 @@ export default function InputWhsDigital({ onClose, onSaved }) {
       // 🔥 RESET FORM TOTAL (ANTI BUG)
       setForm(emptyForm);
 
+      // 🔥 CEK STATUS — block jika COMPLETED atau RECOUNT_REQUEST
+      if (sto.status === "COMPLETED") {
+        alert("Tag sudah selesai dihitung. Ajukan Recount terlebih dahulu.");
+        setLoadingScan(false);
+        return;
+      }
+
+      if (sto.status === "RECOUNT_REQUEST") {
+        alert("Tag sedang menunggu Approval Admin.");
+        setLoadingScan(false);
+        return;
+      }
+
       // 🔥 CEK APAKAH INI RECOUNT
       let existingData = {};
-      if (sto.status === "CLOSED" || sto.status === "RECOUNT") {
+      if (sto.status === "RECOUNT" || sto.status === "APPROVAL_SUCCESS") {
         try {
           const whsRes = await api.get(`/whs/by-tag/${qrText}`);
           existingData = whsRes.data || {};
@@ -55,7 +73,8 @@ export default function InputWhsDigital({ onClose, onSaved }) {
         }
       }
 
-      setIsRecount(sto.status === "CLOSED" || sto.status === "RECOUNT");
+      setIsRecount(sto.status === "RECOUNT" || sto.status === "APPROVAL_SUCCESS");
+      setTagStatus(sto.status);
 
       // 🔥 SET DATA BARU (QTY TETAP KOSONG)
       setForm({
@@ -79,10 +98,16 @@ export default function InputWhsDigital({ onClose, onSaved }) {
       });
 
     } catch (err) {
-      alert(
-        err.response?.data?.error ||
-        "Tag QR tidak terdaftar / sudah dipakai"
-      );
+      if (err.response?.status === 403) {
+        setOwnershipError({
+          ownerName: err.response?.data?.owner_name || "Unknown"
+        });
+      } else {
+        alert(
+          err.response?.data?.error ||
+          "Tag QR tidak terdaftar / sudah dipakai"
+        );
+      }
     } finally {
       setLoadingScan(false);
     }
@@ -125,7 +150,7 @@ export default function InputWhsDigital({ onClose, onSaved }) {
   const save = async () => {
     if (!form.tag_qr) return alert("QR belum discan");
 
-    if (!form.qty_pcs) {
+    if (form.qty_pcs === "" || form.qty_pcs === null || form.qty_pcs === undefined) {
       return alert("Qty PCS wajib diisi");
     }
 
@@ -147,9 +172,7 @@ export default function InputWhsDigital({ onClose, onSaved }) {
       });
 
       alert("Berhasil disimpan");
-
-      onSaved && onSaved();
-      onClose && onClose();
+      navigate(from, { replace: true });
 
     } catch (err) {
       alert(err.response?.data?.error || err.message);
@@ -158,16 +181,58 @@ export default function InputWhsDigital({ onClose, onSaved }) {
 
   /* ================= UI ================= */
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white w-full max-w-md p-4 rounded shadow">
-        <h3 className="font-bold text-lg mb-3">
-          {isRecount ? "Recount WHS Digital" : "Input WHS Digital"}
-          {isRecount && (
-            <span className="ml-2 text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded font-bold">
-              RECOUNT
-            </span>
-          )}
-        </h3>
+    <div className="min-h-screen bg-white">
+      <div className="max-w-[900px] mx-auto px-4 py-6">
+        {/* HEADER */}
+        <div className="mb-4">
+          <button
+            onClick={() => navigate(from, { replace: true })}
+            className="text-blue-700 hover:text-blue-800 mb-2 inline-flex items-center gap-1 text-sm"
+          >
+            ← Kembali
+          </button>
+          <h2 className="text-2xl font-bold">
+            Input WHS Digital
+            {isRecount && (
+              <span className="ml-2 text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded font-bold">
+                RECOUNT
+              </span>
+            )}
+          </h2>
+        </div>
+
+        {/* APPROVAL SUCCESS INFO */}
+        {tagStatus === "APPROVAL_SUCCESS" && (
+          <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-4">
+            <p className="text-sm text-blue-800 font-semibold">
+              ✅ Approval Recount telah disetujui. Silakan lakukan Recount.
+            </p>
+          </div>
+        )}
+
+        {/* OWNERSHIP ERROR */}
+        {ownershipError && (
+          <div className="mb-4 bg-red-50 border border-red-200 rounded-lg p-5">
+            <div className="flex items-center gap-2 mb-3">
+              <span className="text-2xl">⚠</span>
+              <h3 className="font-bold text-lg text-red-700">Tag Bukan Milik Anda</h3>
+            </div>
+            <p className="text-sm text-gray-600 mb-2">Tag ini bukan milik Anda.</p>
+            <p className="text-sm text-gray-600 mb-2">
+              Tag ini ditugaskan kepada:
+            </p>
+            <p className="font-semibold text-base mb-4">{ownershipError.ownerName}</p>
+            <p className="text-xs text-gray-500 mb-4">
+              Silakan hubungi Admin atau Verificator terkait apabila terjadi kesalahan pembagian tag.
+            </p>
+            <button
+              onClick={() => setOwnershipError(null)}
+              className="w-full bg-red-600 text-white py-2 rounded font-semibold hover:bg-red-700"
+            >
+              Tutup
+            </button>
+          </div>
+        )}
 
         {/* SCAN BUTTON */}
         <button
@@ -208,6 +273,8 @@ export default function InputWhsDigital({ onClose, onSaved }) {
         {/* QTY (MANUAL INPUT) */}
         <input
           type="number"
+          min={0}
+          step={1}
           placeholder="Masukkan Qty PCS"
           value={form.qty_pcs}
           onChange={(e) =>
@@ -260,7 +327,7 @@ export default function InputWhsDigital({ onClose, onSaved }) {
           </button>
 
           <button
-            onClick={onClose}
+            onClick={() => navigate(from, { replace: true })}
             className="bg-red-600 text-white flex-1 py-2 rounded"
           >
             Batal

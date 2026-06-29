@@ -90,12 +90,40 @@ router.post("/", auth, async (req, res) => {
       return res.status(400).json({ error: "Tag tidak terdaftar" });
     }
 
-    if (tag.verificator_id !== req.user.id) {
+    /* ================= VALIDASI KEPEMILIKAN ================= */
+    if (req.user.role !== 'admin' && tag.verificator_id !== req.user.id) {
       await db.run("ROLLBACK");
-      return res.status(403).json({ error: "Tag bukan untuk Anda" });
+
+      const ownerRow = await db.get(`SELECT name FROM verifiers WHERE id = ?`, [tag.verificator_id]);
+      const ownerName = ownerRow?.name || "Unknown";
+
+      try {
+        await db.run(
+          `INSERT INTO access_log (tag_qr, whs_code, item_code, user_id, user_name, owner_name, action)
+           VALUES (?, ?, ?, ?, ?, ?, 'UNAUTHORIZED SCAN')`,
+          [tag_qr, whs_code, item_code, req.user.id, req.user.name, ownerName]
+        );
+      } catch (logErr) {
+        console.error("ACCESS_LOG insert error:", logErr.message);
+      }
+
+      return res.status(403).json({
+        error: "Tag bukan milik Anda",
+        owner_name: ownerName
+      });
     }
 
-    if (tag.status !== "OPEN" && tag.status !== "CLOSED" && tag.status !== "RECOUNT") {
+    if (tag.status === "COMPLETED") {
+      await db.run("ROLLBACK");
+      return res.status(400).json({ error: "Tag sudah selesai dihitung. Ajukan Recount terlebih dahulu." });
+    }
+
+    if (tag.status === "RECOUNT_REQUEST") {
+      await db.run("ROLLBACK");
+      return res.status(400).json({ error: "Tag sedang menunggu Approval Admin." });
+    }
+
+    if (tag.status !== "OPEN" && tag.status !== "RECOUNT" && tag.status !== "APPROVAL_SUCCESS") {
       await db.run("ROLLBACK");
       return res.status(400).json({ error: "Status tag tidak valid untuk input" });
     }
@@ -103,10 +131,10 @@ router.post("/", auth, async (req, res) => {
     /* ================= VALIDASI QTY ================= */
     const pcs = Number(count_pcs);
 
-    if (isNaN(pcs) || pcs <= 0) {
+    if (isNaN(pcs) || pcs < 0) {
       await db.run("ROLLBACK");
       return res.status(400).json({
-        error: "Qty PCS wajib diisi dan harus > 0"
+        error: "Qty PCS wajib diisi dan tidak boleh negatif"
       });
     }
 
@@ -154,7 +182,7 @@ router.post("/", auth, async (req, res) => {
       );
 
       await db.run(
-        `UPDATE sto_tags SET status = 'CLOSED', scanned_at = datetime('now','+7 hours') WHERE tag_qr = ?`,
+        `UPDATE sto_tags SET status = 'COMPLETED', scanned_at = datetime('now','+7 hours') WHERE tag_qr = ?`,
         [tag_qr]
       );
 
@@ -192,7 +220,7 @@ router.post("/", auth, async (req, res) => {
     await db.run("COMMIT");
 
     /* ================= INSERT ACTIVITY LOG (di luar transaction — gagal tidak apa) ================= */
-    const activityType = tag.status === "OPEN" ? "FIRST COUNT" : "RECOUNT";
+    const activityType = tag.status === "OPEN" ? "FIRST_COUNT" : "RECOUNT";
     try {
       await db.run(
         `INSERT INTO activity_log (tag_qr, whs_code, item_code, description, activity_type, pcs, m3, batch, kualitas, remark, location_name, verificator_name, created_at)
@@ -242,6 +270,32 @@ router.post("/", auth, async (req, res) => {
 router.get("/by-tag/:tagQr", auth, async (req, res) => {
   try {
     const db = await dbPromise;
+
+    /* ================= CEK TAG UNTUK VALIDASI KEPEMILIKAN ================= */
+    const tag = await db.get(`SELECT * FROM sto_tags WHERE tag_qr = ?`, [req.params.tagQr]);
+
+    if (tag) {
+      if (req.user.role !== 'admin' && tag.verificator_id !== req.user.id) {
+        const ownerRow = await db.get(`SELECT name FROM verifiers WHERE id = ?`, [tag.verificator_id]);
+        const ownerName = ownerRow?.name || "Unknown";
+
+        try {
+          await db.run(
+            `INSERT INTO access_log (tag_qr, whs_code, item_code, user_id, user_name, owner_name, action)
+             VALUES (?, ?, ?, ?, ?, ?, 'UNAUTHORIZED SCAN')`,
+            [tag.tag_qr, tag.whs_code, tag.item_code, req.user.id, req.user.name, ownerName]
+          );
+        } catch (logErr) {
+          console.error("ACCESS_LOG insert error:", logErr.message);
+        }
+
+        return res.status(403).json({
+          error: "Tag bukan milik Anda",
+          owner_name: ownerName
+        });
+      }
+    }
+
     const row = await db.get(`
       SELECT
         w.id,

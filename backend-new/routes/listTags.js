@@ -7,7 +7,7 @@ const auth = require("../middleware/authMiddleware");
    GET LIST STO TAGS — monitoring dengan filter
    Query params:
      ?verificator_id=N  — filter by user
-     ?status=OPEN|CLOSED — filter by status
+     ?status=OPEN|COMPLETED|RECOUNT_REQUEST|RECOUNT — filter by status
      ?located_id=N      — filter by location
    Response:
      { tags: [...], summary: { total, completed, pending, percentage } }
@@ -28,10 +28,14 @@ router.get("/", auth, async (req, res) => {
 
     if (status === "OPEN") {
       conditions.push("s.status = 'OPEN'");
-    } else if (status === "CLOSED") {
-      conditions.push("s.status = 'CLOSED'");
+    } else if (status === "COMPLETED") {
+      conditions.push("s.status = 'COMPLETED'");
+    } else if (status === "RECOUNT_REQUEST") {
+      conditions.push("s.status = 'RECOUNT_REQUEST'");
     } else if (status === "RECOUNT") {
       conditions.push("s.status = 'RECOUNT'");
+    } else if (status === "APPROVAL_SUCCESS") {
+      conditions.push("s.status = 'APPROVAL_SUCCESS'");
     }
 
     if (located_id) {
@@ -52,11 +56,9 @@ router.get("/", auth, async (req, res) => {
         v.name AS verificator_name,
         c.name AS counter_name,
         l.loc_name AS location_name,
-        CASE
-          WHEN s.status = 'CLOSED' THEN 'COMPLETED'
-          WHEN s.status = 'RECOUNT' THEN 'RECOUNT'
-          ELSE 'OPEN'
-        END AS status,
+        s.status,
+        s.approval_status,
+        adm.name AS recount_admin_name,
         w.created_at AS scanned_at,
         s.created_at
       FROM sto_tags s
@@ -67,6 +69,7 @@ router.get("/", auth, async (req, res) => {
         ON TRIM(ioh.item_code) = TRIM(s.item_code)
        AND TRIM(ioh.whs_code) = TRIM(s.whs_code)
       LEFT JOIN whs_digital w ON w.tag_qr = s.tag_qr
+      LEFT JOIN verifiers adm ON adm.id = s.recount_admin_id
       ${whereClause}
       ORDER BY s.id ASC
       `,
@@ -77,11 +80,12 @@ router.get("/", auth, async (req, res) => {
     const completed = rows.filter(r => r.status === "COMPLETED").length;
     const pending = rows.filter(r => r.status === "OPEN").length;
     const recount = rows.filter(r => r.status === "RECOUNT").length;
+    const recountRequest = rows.filter(r => r.status === "RECOUNT_REQUEST").length;
     const percentage = total > 0 ? Math.round(((completed + recount) / total) * 100) : 0;
 
     res.json({
       tags: rows,
-      summary: { total, completed, pending, recount, percentage }
+      summary: { total, completed, pending, recount, recountRequest, percentage }
     });
 
   } catch (e) {

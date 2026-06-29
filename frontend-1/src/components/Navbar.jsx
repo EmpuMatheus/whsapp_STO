@@ -37,6 +37,13 @@ export default function Navbar() {
         </NavLink>
       )}
 
+      {/* GENERATED — only admin */}
+      {user?.role === "admin" && (
+        <NavLink to="/generate" onClick={closeAll}>
+          Generated
+        </NavLink>
+      )}
+
       {/* MASTER DATA — only admin */}
       {user?.role === "admin" && (
         <div className="relative">

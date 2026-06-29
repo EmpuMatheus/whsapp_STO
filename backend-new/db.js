@@ -153,6 +153,33 @@ async function initDB() {
 
     CREATE INDEX IF NOT EXISTS idx_activity_log_created_at ON activity_log(created_at DESC);
 
+    /* =======================
+       ACCESS LOG — untuk log akses tidak sah
+    ======================== */
+    CREATE TABLE IF NOT EXISTS access_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tag_qr TEXT NOT NULL,
+      whs_code TEXT DEFAULT '',
+      item_code TEXT DEFAULT '',
+      user_id INTEGER NOT NULL,
+      user_name TEXT NOT NULL,
+      owner_name TEXT NOT NULL,
+      action TEXT NOT NULL DEFAULT 'UNAUTHORIZED SCAN',
+      created_at DATETIME DEFAULT (datetime('now','+7 hours'))
+    );
+
+    /* =======================
+       GENERATE HISTORY
+    ======================== */
+    CREATE TABLE IF NOT EXISTS generate_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      filename TEXT NOT NULL,
+      generated_by INTEGER NOT NULL,
+      total_row INTEGER NOT NULL DEFAULT 0,
+      total_tag INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT (datetime('now','+7 hours'))
+    );
+
   `);
 
   /* =======================
@@ -256,7 +283,39 @@ async function initDB() {
   }
 
   /* =======================
-     MIGRASI: update status RECOUNT untuk data lama (jika ada)
+      MIGRASI: tambah kolom approval recount
+  ======================== */
+  const recountApprovalColumns = [
+    "approval_status TEXT DEFAULT NULL",
+    "recount_requested_by INTEGER REFERENCES verifiers(id)",
+    "recount_requested_at DATETIME",
+    "recount_admin_id INTEGER REFERENCES verifiers(id)",
+    "recount_approved_by INTEGER REFERENCES verifiers(id)",
+    "recount_approved_at DATETIME",
+    "recount_rejected_by INTEGER REFERENCES verifiers(id)",
+    "recount_rejected_at DATETIME"
+  ];
+  for (const colDef of recountApprovalColumns) {
+    try {
+      await db.exec(`ALTER TABLE sto_tags ADD COLUMN ${colDef}`);
+      console.log(`MIGRASI: kolom ${colDef.split(" ")[0]} ditambahkan ke sto_tags`);
+    } catch {
+      // kolom sudah ada
+    }
+  }
+
+  /* =======================
+      MIGRASI: update status CLOSED → COMPLETED
+  ======================== */
+  const closedMig = await db.run(`
+    UPDATE sto_tags SET status = 'COMPLETED' WHERE status = 'CLOSED'
+  `);
+  if (closedMig.changes > 0) {
+    console.log(`MIGRASI: ${closedMig.changes} record sto_tags diupdate dari CLOSED ke COMPLETED`);
+  }
+
+  /* =======================
+      MIGRASI: update status RECOUNT untuk data lama (jika ada)
   ======================== */
   const recountMig = await db.run(`
     UPDATE sto_tags
@@ -268,6 +327,51 @@ async function initDB() {
   `);
   if (recountMig.changes > 0) {
     console.log(`MIGRASI: ${recountMig.changes} record sto_tags diset status = RECOUNT`);
+  }
+
+  /* =======================
+     MIGRASI: seed default location dari layout SVG
+  ======================== */
+  const defaultLocations = [
+    { code: "SATPAM", name: "SATPAM" },
+    { code: "PRM", name: "PRM" },
+    { code: "STAFING", name: "STAFING" },
+    { code: "MUSHOLA", name: "MUSHOLA" },
+    { code: "RISTIRAHAT", name: "R. ISTIRAHAT" },
+    { code: "BEACUKAI", name: "BEA CUKAI" },
+    { code: "LOGISTIK", name: "LOGISTIK" },
+    { code: "PSM", name: "PSM" },
+    { code: "KOLAM", name: "KOLAM" },
+    { code: "REVISIVENEER", name: "REVISI VENEER" },
+    { code: "TEPUNG", name: "TEPUNG" },
+    { code: "PROD2", name: "PRODUKSI 2" },
+    { code: "PROD3", name: "PRODUKSI 3" },
+    { code: "PROD4", name: "PRODUKSI 4" },
+    { code: "PROD5", name: "PRODUKSI 5" },
+    { code: "GUDANGWHS", name: "GUDANG WHS" },
+    { code: "GUDANGP5", name: "GUDANG P5" },
+    { code: "FINISHING", name: "FINISHING" },
+    { code: "QC", name: "QC" },
+    { code: "RMP", name: "RMP" },
+    { code: "TEKNIK", name: "TEKNIK" },
+    { code: "INCOMING", name: "INCOMING" },
+    { code: "P4", name: "P4" },
+    { code: "KEDIA", name: "KEDI A" },
+    { code: "KEDIB", name: "KEDI B" },
+    { code: "BOILER", name: "BOILER" },
+    { code: "KM", name: "KM" }
+  ];
+
+  let seededCount = 0;
+  for (const loc of defaultLocations) {
+    const existing = await db.get(`SELECT id FROM located WHERE loc_code = ?`, [loc.code]);
+    if (!existing) {
+      await db.run(`INSERT INTO located (loc_code, loc_name) VALUES (?, ?)`, [loc.code, loc.name]);
+      seededCount++;
+    }
+  }
+  if (seededCount > 0) {
+    console.log(`MIGRASI: ${seededCount} default location berhasil ditambahkan`);
   }
 
   /* =======================

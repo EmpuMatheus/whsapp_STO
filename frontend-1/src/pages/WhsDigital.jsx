@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import * as XLSX from "xlsx";
 import api from "../api";
 import Navbar from "../components/Navbar";
-import InputWhsDigital from "./InputWhsDigital";
+import LocationMap from "../components/LocationMap";
 
 const PAGE_SIZE = 100;
 
@@ -83,13 +83,13 @@ export default function WhsDigital() {
 
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState("");
-  const [showInput, setShowInput] = useState(false);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
 
   const [summary, setSummary] = useState(null);
   const [perUser, setPerUser] = useState([]);
   const [perWarehouse, setPerWarehouse] = useState([]);
+  const [locationProgress, setLocationProgress] = useState([]);
   const [recent, setRecent] = useState([]);
   const [verifiers, setVerifiers] = useState([]);
   const [loadingSummary, setLoadingSummary] = useState(true);
@@ -103,8 +103,10 @@ export default function WhsDigital() {
 
   useEffect(() => {
     const tagFromUrl = searchParams.get("tag");
-    if (tagFromUrl) setShowInput(true);
-  }, [searchParams]);
+    if (tagFromUrl) {
+      navigate(`/input-whs-digital?tag=${encodeURIComponent(tagFromUrl)}`, { state: { from: '/whs' } });
+    }
+  }, [searchParams, navigate]);
 
   const loadData = async () => {
     setLoading(true);
@@ -128,13 +130,17 @@ export default function WhsDigital() {
       if (activityDateFrom) params.set("date_from", activityDateFrom);
       if (activityDateTo) params.set("date_to", activityDateTo);
       const qs = params.toString();
-      const res = await api.get(`/dashboard/summary${qs ? "?" + qs : ""}`);
-      const d = res.data || {};
+      const [sumRes, locRes] = await Promise.all([
+        api.get(`/dashboard/summary${qs ? "?" + qs : ""}`),
+        api.get("/dashboard/location-progress")
+      ]);
+      const d = sumRes.data || {};
       setSummary(d.stats || null);
       setPerUser(d.per_user || []);
       setPerWarehouse(d.per_warehouse || []);
       setVerifiers(d.verifiers || []);
       setRecent(d.recent || []);
+      setLocationProgress(Array.isArray(locRes.data) ? locRes.data : []);
     } catch (e) {
       console.error("Dashboard load error:", e);
     } finally {
@@ -228,14 +234,6 @@ export default function WhsDigital() {
           </div>
         </div>
 
-        {/* ================= INPUT MODAL ================= */}
-        {showInput && (
-          <InputWhsDigital
-            onClose={() => setShowInput(false)}
-            onSaved={() => { setShowInput(false); loadData(); loadDashboard(); }}
-          />
-        )}
-
         {/* ================= 6 SUMMARY CARDS ================= */}
         {loadingSummary ? (
           <div className="text-center py-4 text-gray-400">Loading dashboard...</div>
@@ -269,14 +267,38 @@ export default function WhsDigital() {
           </div>
         )}
 
+        {/* ================= PETA PROGRESS LOCATION ================= */}
+        <LocationMap />
+
+        {/* ================= PROGRESS PER LOCATION ================= */}
+        {!loadingSummary && locationProgress.filter(l => l.total_tags > 0).length > 0 && (
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+            <h3 className="font-semibold text-gray-800 mb-4">Progress Per Location</h3>
+            <div className="space-y-2">
+              {locationProgress
+                .filter(l => l.total_tags > 0)
+                .sort((a, b) => {
+                  const pA = Math.round((a.completed_tags / a.total_tags) * 100);
+                  const pB = Math.round((b.completed_tags / b.total_tags) * 100);
+                  return pB - pA;
+                })
+                .map(l => (
+                  <ProgressBar key={l.located_id} label={l.loc_name} value={Math.round((l.completed_tags / l.total_tags) * 100)} />
+                ))}
+            </div>
+          </div>
+        )}
+
         {/* ================= PROGRESS PER WAREHOUSE ================= */}
         {!loadingSummary && perWarehouse.length > 0 && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
             <h3 className="font-semibold text-gray-800 mb-4">Progress Per Warehouse</h3>
-            <div className="space-y-3">
-              {perWarehouse.map(w => (
-                <ProgressBar key={w.whs_code} label={w.whs_code} value={w.progress_pct} />
-              ))}
+            <div className="space-y-2">
+              {perWarehouse
+                .sort((a, b) => b.progress_pct - a.progress_pct)
+                .map(w => (
+                  <ProgressBar key={w.whs_code} label={w.whs_code} value={w.progress_pct} />
+                ))}
             </div>
           </div>
         )}
@@ -405,7 +427,7 @@ export default function WhsDigital() {
               className="border rounded-lg p-2 flex-1 text-sm"
             />
             <button
-              onClick={() => setShowInput(true)}
+              onClick={() => navigate('/input-whs-digital', { state: { from: '/whs' } })}
               className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
             >
               + Input WHS Digital
