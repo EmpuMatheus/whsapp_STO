@@ -20,6 +20,7 @@ import MyStoTags from "./pages/MyStoTags";
 import StoTags from "./pages/StoTags";
 import Located from "./pages/Located";
 import GenerateTags from "./pages/GenerateTags";
+import Settings from "./pages/Settings";
 import ProtectedRoute from "./components/ProtectedRoute";
 
 import "./index.css";
@@ -177,6 +178,15 @@ function App() {
           element={
             <ProtectedRoute>
               <StoTags />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/settings"
+          element={
+            <ProtectedRoute superAdminOnly>
+              <Settings />
             </ProtectedRoute>
           }
         />

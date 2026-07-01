@@ -20,6 +20,7 @@ const locatedRoutes = require("./routes/located");
 const dashboardRoutes = require("./routes/dashboard");
 const generateRoutes = require("./routes/generate");
 const serahTerimaRoutes = require("./routes/serahTerima");
+const settingsRoutes = require("./routes/settings");
 
 const app = express();
 app.set("trust proxy", true);
@@ -46,6 +47,7 @@ app.use("/api/located", locatedRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/generate", generateRoutes);
 app.use("/api/serah-terima", serahTerimaRoutes);
+app.use("/api/settings", settingsRoutes);
 
 /* ======= HTTPS SERVER ======= */
 const sslPath = path.join(__dirname, "ssl");

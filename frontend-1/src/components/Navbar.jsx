@@ -68,6 +68,7 @@ export default function Navbar() {
               <SubLink to="/counters" label="Counters" />
               <SubLink to="/user" label="User Management" />
               <SubLink to="/located" label="Locations" />
+              <SubLink to="/settings" label="Settings" />
             </div>
           )}
 
@@ -78,6 +79,7 @@ export default function Navbar() {
               <SubLink to="/counters" label="Counters" mobile />
               <SubLink to="/user" label="User Management" mobile />
               <SubLink to="/located" label="Locations" mobile />
+              <SubLink to="/settings" label="Settings" mobile />
             </div>
           )}
         </div>
