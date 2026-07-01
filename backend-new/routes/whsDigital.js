@@ -91,7 +91,7 @@ router.post("/", auth, async (req, res) => {
     }
 
     /* ================= VALIDASI KEPEMILIKAN ================= */
-    if (req.user.role !== 'admin' && tag.verificator_id !== req.user.id) {
+    if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role) && tag.verificator_id !== req.user.id) {
       await db.run("ROLLBACK");
 
       const ownerRow = await db.get(`SELECT name FROM verifiers WHERE id = ?`, [tag.verificator_id]);
@@ -275,7 +275,7 @@ router.get("/by-tag/:tagQr", auth, async (req, res) => {
     const tag = await db.get(`SELECT * FROM sto_tags WHERE tag_qr = ?`, [req.params.tagQr]);
 
     if (tag) {
-      if (req.user.role !== 'admin' && tag.verificator_id !== req.user.id) {
+      if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role) && tag.verificator_id !== req.user.id) {
         const ownerRow = await db.get(`SELECT name FROM verifiers WHERE id = ?`, [tag.verificator_id]);
         const ownerName = ownerRow?.name || "Unknown";
 
@@ -347,6 +347,16 @@ router.get("/summary", auth, async (req, res) => {
   try {
     const db = await dbPromise;
 
+    let whereClause = "";
+    let params = [];
+    if (req.user.role === 'USER') {
+      whereClause = "WHERE wd.verificator_id = ?";
+      params = [req.user.id];
+    } else if (req.user.role === 'ADMIN') {
+      whereClause = "WHERE (wd.verificator_id = ? OR wd.verificator_id IN (SELECT id FROM verifiers WHERE parent_admin_id = ?))";
+      params = [req.user.id, req.user.id];
+    }
+
     const rows = await db.all(`
       SELECT
         wd.whs_code,
@@ -355,18 +365,23 @@ router.get("/summary", auth, async (req, res) => {
           (SELECT description FROM item_on_hand WHERE item_code = wd.item_code AND whs_code = wd.whs_code LIMIT 1),
           '-'
         ) AS description,
+        COALESCE(
+          (SELECT uom FROM item_on_hand WHERE item_code = wd.item_code AND whs_code = wd.whs_code LIMIT 1),
+          ''
+        ) AS uom,
         SUM(wd.count_pcs) AS total_pcs_input,
         COALESCE(
           (SELECT onhand_qty_pcs FROM item_on_hand WHERE item_code = wd.item_code AND whs_code = wd.whs_code LIMIT 1),
           0
         ) AS on_hand_pcs
       FROM whs_digital wd
+      ${whereClause}
       GROUP BY wd.whs_code, wd.item_code
       ORDER BY ABS(SUM(wd.count_pcs) - COALESCE(
         (SELECT onhand_qty_pcs FROM item_on_hand WHERE item_code = wd.item_code AND whs_code = wd.whs_code LIMIT 1),
         0
       )) DESC
-    `);
+    `, params);
 
     res.json(rows);
 
@@ -374,6 +389,133 @@ router.get("/summary", auth, async (req, res) => {
     console.error("GET WHS SUMMARY ERROR:", err);
     res.status(500).json({
       error: "Gagal mengambil rekap stock opname",
+      detail: err.message
+    });
+  }
+});
+
+/* =====================================================
+   GET /api/whs/export-report
+   DATA UNTUK EXPORT EXCEL 3 SHEET
+===================================================== */
+router.get("/export-report", auth, async (req, res) => {
+  try {
+    const db = await dbPromise;
+
+    // Role-based filters
+    let whsFilter = "";
+    let whsParams = [];
+    let actFilter = "";
+    let actParams = [];
+    let tagFilter = "";
+    let tagParams = [];
+
+    if (req.user.role === 'USER') {
+      whsFilter = "WHERE wd.verificator_id = ?";
+      whsParams = [req.user.id];
+      actFilter = "WHERE verificator_name = (SELECT name FROM verifiers WHERE id = ?)";
+      actParams = [req.user.id];
+      tagFilter = "WHERE s.verificator_id = ?";
+      tagParams = [req.user.id];
+    } else if (req.user.role === 'ADMIN') {
+      whsFilter = "WHERE (wd.verificator_id = ? OR wd.verificator_id IN (SELECT id FROM verifiers WHERE parent_admin_id = ?))";
+      whsParams = [req.user.id, req.user.id];
+      actFilter = "WHERE (verificator_name IN (SELECT name FROM verifiers WHERE id = ? OR parent_admin_id = ?))";
+      actParams = [req.user.id, req.user.id];
+      tagFilter = "WHERE (s.verificator_id = ? OR s.verificator_id IN (SELECT id FROM verifiers WHERE parent_admin_id = ?))";
+      tagParams = [req.user.id, req.user.id];
+    }
+
+    const [stockOpnameSummary, recentActivity, detailTags] = await Promise.all([
+
+      /* ── Sheet 1 : Stock Opname Summary (tag level) ── */
+      db.all(`
+        SELECT
+          wd.whs_code,
+          wd.item_code,
+          COALESCE(ioh.description, '-') AS description,
+          COALESCE(ioh.uom, '') AS uom,
+          COALESCE(ioh.onhand_qty_pcs, 0) AS on_hand_pcs,
+          wd.count_pcs AS qty_count,
+          wd.tag_qr,
+          c.name AS counter_name,
+          v.name AS verificator_name,
+          l.loc_name AS location_name,
+          wd.remark,
+          whp.total_tags AS wh_total_tags,
+          whp.completed_tags AS wh_completed_tags
+        FROM whs_digital wd
+        LEFT JOIN item_on_hand ioh
+          ON ioh.item_code = wd.item_code
+         AND ioh.whs_code = wd.whs_code
+        LEFT JOIN counters c ON c.id = wd.counter_id
+        LEFT JOIN verifiers v ON v.id = wd.verificator_id
+        LEFT JOIN located l ON l.id = wd.located_id
+        LEFT JOIN (
+          SELECT whs_code,
+                 COUNT(*) AS total_tags,
+                 SUM(CASE WHEN status IN ('COMPLETED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed_tags
+          FROM sto_tags
+          GROUP BY whs_code
+        ) whp ON whp.whs_code = wd.whs_code
+        ${whsFilter}
+        ORDER BY wd.whs_code ASC, wd.item_code ASC
+      `, whsParams),
+
+      /* ── Sheet 2 : Recent Activity (all, no limit) ── */
+      db.all(`
+        SELECT
+          id, tag_qr, whs_code, item_code, description,
+          activity_type, pcs, m3, batch, kualitas, remark,
+          location_name, verificator_name, created_at
+        FROM activity_log
+        ${actFilter}
+        ORDER BY created_at DESC
+      `, actParams),
+
+      /* ── Sheet 3 : Detail Tags ── */
+      db.all(`
+        SELECT
+          s.id,
+          s.seq,
+          s.tag_qr,
+          s.whs_code,
+          s.item_code,
+          COALESCE(ioh.description, '-') AS description,
+          c.name AS counter_name,
+          v.name AS verificator_name,
+          l.loc_name AS location_name,
+          s.status,
+          s.created_at AS assigned_date,
+          wd.count_pcs,
+          wd.first_count_pcs,
+          wd.recount_pcs,
+          wd.created_at AS scan_date,
+          wd.remark,
+          adm.name AS approval_by,
+          s.approval_status,
+          s.recount_requested_at,
+          s.recount_approved_at
+        FROM sto_tags s
+        LEFT JOIN item_on_hand ioh
+          ON TRIM(ioh.item_code) = TRIM(s.item_code)
+         AND TRIM(ioh.whs_code) = TRIM(s.whs_code)
+        LEFT JOIN counters c ON s.counter_id = c.id
+        LEFT JOIN verifiers v ON s.verificator_id = v.id
+        LEFT JOIN located l ON s.located_id = l.id
+        LEFT JOIN whs_digital wd ON wd.tag_qr = s.tag_qr
+        LEFT JOIN verifiers adm ON adm.id = s.recount_admin_id
+        ${tagFilter}
+        ORDER BY s.seq ASC
+      `, tagParams)
+    ]);
+
+    res.json({ stockOpnameSummary, recentActivity, detailTags });
+
+  } catch (err) {
+    console.error("EXPORT REPORT ERROR:", err);
+    res.status(500).json({
+      error: "Gagal mengambil data export",
       detail: err.message
     });
   }

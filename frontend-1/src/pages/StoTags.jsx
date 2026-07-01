@@ -2,10 +2,11 @@ import React, { useEffect, useState } from "react";
 import api from "../api";
 import Navbar from "../components/Navbar";
 import { generateTagPDF } from "../utils/generateTagPDF";
+import { generateSerahTerimaPDF } from "../utils/generateSerahTerimaPDF";
 
 export default function StoTags() {
   const currentUser = JSON.parse(localStorage.getItem("user") || "null");
-  const isAdmin = currentUser?.role === "admin";
+  const isAdmin = currentUser?.role === "SUPER_ADMIN" || currentUser?.role === "ADMIN";
 
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState({ total: 0, completed: 0, pending: 0, percentage: 0 });
@@ -18,9 +19,21 @@ export default function StoTags() {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [selectAll, setSelectAll] = useState(false);
 
+  /* ================= SERAH TERIMA STATE ================= */
+  const [showSerahTerima, setShowSerahTerima] = useState(false);
+  const [stVerificatorId, setStVerificatorId] = useState("");
+  const [stCounterId, setStCounterId] = useState("");
+  const [stWhsCode, setStWhsCode] = useState("");
+  const [stStatus, setStStatus] = useState("OPEN");
+  const [serahTerimaData, setSerahTerimaData] = useState(null);
+  const [serahTerimaLoading, setSerahTerimaLoading] = useState(false);
+  const [warehouses, setWarehouses] = useState([]);
+  const [countersByVerificator, setCountersByVerificator] = useState([]);
+
   useEffect(() => {
     if (isAdmin) {
       api.get("/verifiers").then(res => setUsers(res.data || [])).catch(() => {});
+      api.get("/warehouses").then(res => setWarehouses(res.data || [])).catch(() => {});
     }
     api.get("/located").then(res => setLocations(res.data || [])).catch(() => {});
   }, [isAdmin]);
@@ -89,6 +102,69 @@ export default function StoTags() {
       location_name: r.location_name
     }));
     await generateTagPDF({ tags: tagsData });
+  };
+
+  /* ================= SERAH TERIMA HANDLERS ================= */
+  const handleOpenSerahTerima = () => {
+    setStVerificatorId("");
+    setStCounterId("");
+    setStWhsCode("");
+    setStStatus("OPEN");
+    setSerahTerimaData(null);
+    setCountersByVerificator([]);
+    setShowSerahTerima(true);
+  };
+
+  const handleStVerificatorChange = async (vid) => {
+    setStVerificatorId(vid);
+    setStCounterId("");
+    setSerahTerimaData(null);
+    if (vid) {
+      try {
+        const res = await api.get(`/counters?verificator_id=${vid}`);
+        setCountersByVerificator(res.data || []);
+      } catch {
+        setCountersByVerificator([]);
+      }
+    } else {
+      setCountersByVerificator([]);
+    }
+  };
+
+  const handleSerahTerimaPreview = async () => {
+    if (!stVerificatorId) {
+      alert("Silakan pilih Verificator terlebih dahulu.");
+      return;
+    }
+    setSerahTerimaLoading(true);
+    setSerahTerimaData(null);
+    try {
+      const params = new URLSearchParams({ verificator_id: stVerificatorId });
+      if (stCounterId) params.set("counter_id", stCounterId);
+      if (stWhsCode) params.set("whs_code", stWhsCode);
+      params.set("status", stStatus);
+      const res = await api.get(`/serah-terima?${params.toString()}`);
+      setSerahTerimaData(res.data);
+    } catch (err) {
+      alert(err.response?.data?.error || "Gagal mengambil data");
+    } finally {
+      setSerahTerimaLoading(false);
+    }
+  };
+
+  const handleSerahTerimaDownload = async () => {
+    try {
+      if (!serahTerimaData || !serahTerimaData.tags || serahTerimaData.tags.length === 0) {
+        alert("Tidak ada data untuk dicetak.");
+        return;
+      }
+      console.log("[Download] Starting PDF generation with", serahTerimaData.tags.length, "tags");
+      await generateSerahTerimaPDF(serahTerimaData);
+      console.log("[Download] PDF generation completed");
+    } catch (err) {
+      console.error("[Download] Error generating PDF:", err);
+      alert("Gagal membuat PDF: " + (err.message || "Terjadi kesalahan"));
+    }
   };
 
   const filteredRows = rows;
@@ -190,15 +266,21 @@ export default function StoTags() {
           </div>
         </div>
 
-        {/* ================= MULTI PRINT (Admin Only) ================= */}
+        {/* ================= ADMIN BUTTONS ================= */}
         {isAdmin && (
-          <div className="flex justify-end mb-3">
+          <div className="flex justify-end gap-2 mb-3">
+            <button
+              onClick={handleOpenSerahTerima}
+              className="bg-blue-700 text-white px-4 py-2 rounded whitespace-nowrap text-sm font-semibold hover:bg-blue-800"
+            >
+              Serah Terima
+            </button>
             <button
               onClick={handleMultiPrint}
               disabled={selectedIds.size === 0}
               className="bg-gray-700 text-white px-4 py-2 rounded whitespace-nowrap disabled:opacity-40 text-sm font-semibold"
             >
-              🖨 Print Tag ({selectedIds.size})
+              Print Tag ({selectedIds.size})
             </button>
           </div>
         )}
@@ -337,6 +419,181 @@ export default function StoTags() {
           )}
         </div>
       </div>
+
+      {/* ================= MODAL SERAH TERIMA ================= */}
+      {showSerahTerima && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white w-full max-w-2xl rounded shadow-lg p-6 max-h-[90vh] overflow-y-auto">
+            <h3 className="text-xl font-bold text-blue-800 mb-4">Serah Terima Tag</h3>
+
+            {/* FILTERS */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+              <div>
+                <label className="block text-sm font-semibold mb-1">Verificator <span className="text-red-500">*</span></label>
+                <select
+                  value={stVerificatorId}
+                  onChange={e => handleStVerificatorChange(e.target.value)}
+                  className="border p-2 rounded w-full bg-white"
+                >
+                  <option value="">-- Pilih Verificator --</option>
+                  {users.map(u => (
+                    <option key={u.id} value={u.id}>{u.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Counter <span className="text-gray-400">(opsional)</span></label>
+                <select
+                  value={stCounterId}
+                  onChange={e => setStCounterId(e.target.value)}
+                  className="border p-2 rounded w-full bg-white"
+                  disabled={!stVerificatorId}
+                >
+                  <option value="">Semua Counter</option>
+                  {countersByVerificator.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Warehouse <span className="text-gray-400">(opsional)</span></label>
+                <select
+                  value={stWhsCode}
+                  onChange={e => setStWhsCode(e.target.value)}
+                  className="border p-2 rounded w-full bg-white"
+                >
+                  <option value="">Semua Warehouse</option>
+                  {warehouses.map(w => (
+                    <option key={w.whs_code} value={w.whs_code}>{w.whs_code} - {w.whs_name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold mb-1">Status</label>
+                <select
+                  value={stStatus}
+                  onChange={e => setStStatus(e.target.value)}
+                  className="border p-2 rounded w-full bg-white"
+                >
+                  <option value="ALL">All</option>
+                  <option value="OPEN">Open</option>
+                  <option value="COMPLETED">Completed</option>
+                  <option value="APPROVAL_SUCCESS">Approval Success</option>
+                  <option value="RECOUNT">Recount</option>
+                </select>
+              </div>
+            </div>
+
+            {/* BUTTONS */}
+            <div className="flex gap-2 mb-4">
+              <button
+                onClick={handleSerahTerimaPreview}
+                disabled={serahTerimaLoading}
+                className="bg-blue-600 text-white px-4 py-2 rounded text-sm font-semibold hover:bg-blue-700 disabled:opacity-40"
+              >
+                {serahTerimaLoading ? "Memuat..." : "Preview"}
+              </button>
+              <button
+                onClick={handleSerahTerimaDownload}
+                disabled={!serahTerimaData || serahTerimaData.tags.length === 0}
+                className="bg-green-700 text-white px-4 py-2 rounded text-sm font-semibold hover:bg-green-800 disabled:opacity-40"
+              >
+                Download PDF
+              </button>
+              <button
+                onClick={() => setShowSerahTerima(false)}
+                className="bg-gray-400 text-white px-4 py-2 rounded text-sm font-semibold hover:bg-gray-500 ml-auto"
+              >
+                Tutup
+              </button>
+            </div>
+
+            {/* PREVIEW */}
+            {serahTerimaLoading && (
+              <div className="text-center py-8 text-gray-500">Loading data...</div>
+            )}
+
+            {serahTerimaData && !serahTerimaLoading && (
+              <div className="border rounded overflow-x-auto">
+                {serahTerimaData.tags.length === 0 ? (
+                  <div className="p-4 text-center text-gray-500">Tidak ada data</div>
+                ) : (
+                  <>
+                    {/* SUMMARY */}
+                    <div className="bg-gray-50 p-3 border-b grid grid-cols-4 gap-2 text-xs">
+                      <div><span className="font-semibold">Verificator:</span> {serahTerimaData.verifier.name}</div>
+                      <div><span className="font-semibold">Total Tag:</span> {serahTerimaData.summary.total}</div>
+                      <div><span className="font-semibold">Open:</span> {serahTerimaData.summary.open}</div>
+                      <div><span className="font-semibold">Completed:</span> {serahTerimaData.summary.completed}</div>
+                      <div><span className="font-semibold">Approval Success:</span> {serahTerimaData.summary.approvalSuccess}</div>
+                      <div><span className="font-semibold">Recount:</span> {serahTerimaData.summary.recount}</div>
+                      <div><span className="font-semibold">Minus:</span> {serahTerimaData.summary.minus}</div>
+                      <div><span className="font-semibold">Over:</span> {serahTerimaData.summary.over}</div>
+                    </div>
+
+                    {/* TABLE */}
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="bg-blue-800 text-white">
+                          <th className="p-1.5 text-center">No</th>
+                          <th className="p-1.5 text-center">Seq</th>
+                          <th className="p-1.5 text-center">Tag QR</th>
+                          <th className="p-1.5 text-center">Whs</th>
+                          <th className="p-1.5 text-center">Item Code</th>
+                          <th className="p-1.5">Description</th>
+                          <th className="p-1.5">Location</th>
+                          <th className="p-1.5">Counter</th>
+                          <th className="p-1.5">Verificator</th>
+                          <th className="p-1.5 text-center">Qty</th>
+                          <th className="p-1.5 text-center">1st</th>
+                          <th className="p-1.5 text-center">Recount</th>
+                          <th className="p-1.5">Batch</th>
+                          <th className="p-1.5 text-center">Status</th>
+                          <th className="p-1.5">Remark</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {serahTerimaData.tags.map((t, i) => (
+                          <tr key={t.id} className="border-t hover:bg-gray-50">
+                            <td className="p-1.5 text-center">{i + 1}</td>
+                            <td className="p-1.5 text-center">{t.seq || "-"}</td>
+                            <td className="p-1.5 font-mono text-center">{t.tag_qr}</td>
+                            <td className="p-1.5 text-center">{t.whs_code}</td>
+                            <td className="p-1.5 text-center">{t.item_code}</td>
+                            <td className="p-1.5">{t.description?.substring(0, 20) || "-"}</td>
+                            <td className="p-1.5">{t.location_name || "-"}</td>
+                            <td className="p-1.5">{t.counter_name || "-"}</td>
+                            <td className="p-1.5">{t.verificator_name || "-"}</td>
+                            <td className="p-1.5 text-center">{t.qty_pcs !== null ? t.qty_pcs : "-"}</td>
+                            <td className="p-1.5 text-center">{t.first_count_pcs !== null ? t.first_count_pcs : "-"}</td>
+                            <td className="p-1.5 text-center">{t.recount_pcs !== null ? t.recount_pcs : "-"}</td>
+                            <td className="p-1.5">{t.batch || "-"}</td>
+                            <td className="p-1.5 text-center">
+                              <span className={`px-1 py-0.5 rounded text-xs font-bold ${
+                                t.status === "COMPLETED" ? "bg-green-100 text-green-700" :
+                                t.status === "APPROVAL_SUCCESS" ? "bg-blue-100 text-blue-700" :
+                                t.status === "RECOUNT" ? "bg-purple-100 text-purple-700" :
+                                "bg-yellow-100 text-yellow-700"
+                              }`}>
+                                {t.status}
+                              </span>
+                            </td>
+                            <td className="p-1.5">{t.remark || "-"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+
+                    <div className="text-xs text-gray-500 p-2 text-right">
+                      Total: {serahTerimaData.tags.length} tag
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

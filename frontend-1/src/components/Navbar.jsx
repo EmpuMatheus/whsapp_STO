@@ -20,6 +20,9 @@ export default function Navbar() {
     setOpenMaster(false);
   };
 
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const isAdmin = user?.role === "SUPER_ADMIN" || user?.role === "ADMIN";
+
   const MenuLinks = ({ mobile = false }) => (
     <>
       <NavLink to="/sto-tags" onClick={closeAll}>
@@ -30,22 +33,22 @@ export default function Navbar() {
         My Tags
       </NavLink>
 
-      {/* WHS DIGITAL — only admin */}
-      {user?.role === "admin" && (
+      {/* WHS DIGITAL — SUPER_ADMIN & ADMIN */}
+      {isAdmin && (
         <NavLink to="/whs" onClick={closeAll}>
           WHS Digital
         </NavLink>
       )}
 
-      {/* GENERATED — only admin */}
-      {user?.role === "admin" && (
+      {/* GENERATED — SUPER_ADMIN & ADMIN */}
+      {isAdmin && (
         <NavLink to="/generate" onClick={closeAll}>
           Generated
         </NavLink>
       )}
 
-      {/* MASTER DATA — only admin */}
-      {user?.role === "admin" && (
+      {/* MASTER DATA — SUPER_ADMIN only */}
+      {isSuperAdmin && (
         <div className="relative">
           <button
             onClick={() => setOpenMaster(!openMaster)}
@@ -63,7 +66,7 @@ export default function Navbar() {
               <SubLink to="/warehouses" label="Warehouses" />
               <SubLink to="/onhand" label="Item On Hand & Print Tag" />
               <SubLink to="/counters" label="Counters" />
-              <SubLink to="/verificator" label="Verificators" />
+              <SubLink to="/user" label="User Management" />
               <SubLink to="/located" label="Locations" />
             </div>
           )}
@@ -73,7 +76,7 @@ export default function Navbar() {
               <SubLink to="/warehouses" label="Warehouses" mobile />
               <SubLink to="/onhand" label="Item On Hand & Print Tag" mobile />
               <SubLink to="/counters" label="Counters" mobile />
-              <SubLink to="/verificator" label="Verificators" mobile />
+              <SubLink to="/user" label="User Management" mobile />
               <SubLink to="/located" label="Locations" mobile />
             </div>
           )}

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import api from "../api";
 import Navbar from "../components/Navbar";
 import LocationMap from "../components/LocationMap";
@@ -190,24 +190,260 @@ export default function WhsDigital() {
     return "text-red-600 bg-red-50";
   };
 
-  const exportExcel = () => {
-    if (filteredRows.length === 0) { alert("Tidak ada data untuk diexport"); return; }
-    const data = filteredRows.map(r => {
-      const selisih = (r.total_pcs_input || 0) - (r.on_hand_pcs || 0);
-      return {
-        Warehouse: r.whs_code,
-        "Item Code": r.item_code,
-        Description: r.description,
-        "Total PCS Input": r.total_pcs_input,
-        "On Hand PCS": r.on_hand_pcs,
-        Selisih: selisih,
-        Condition: getCondition(selisih)
+  const displayUom = (uom) => {
+    if (!uom) return "PCS";
+    const upper = uom.toUpperCase();
+    if (upper === "M3" || upper === "CUBIC METER") return "PCS";
+    return uom;
+  };
+
+  const mapStatus = (status) => {
+    const map = {
+      "OPEN": "OPEN",
+      "COMPLETED": "COMPLETED",
+      "RECOUNT_REQUEST": "RECOUNT REQUEST",
+      "RECOUNT": "RECOUNT",
+      "APPROVAL_SUCCESS": "APPROVED"
+    };
+    return map[status] || status || "-";
+  };
+
+  const exportExcel = async () => {
+    try {
+      const res = await api.get("/whs/export-report");
+      const { stockOpnameSummary, recentActivity, detailTags } = res.data;
+
+      if (!stockOpnameSummary || stockOpnameSummary.length === 0) {
+        alert("Tidak ada data untuk diexport");
+        return;
+      }
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "STO BBP System";
+      workbook.company = "PT. Bahana Bhumiphala Persada";
+      workbook.title = "Stock Opname Report";
+
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const filename = `Stock_Opname_Report_${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.xlsx`;
+
+      let userObj = {};
+      try { userObj = JSON.parse(localStorage.getItem("user") || "{}"); } catch {}
+      const userName = userObj.name || "-";
+      const exportDate = now.toLocaleDateString("id-ID", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+      const exportDateTime = `${exportDate} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+      const pageSetupLandscape = {
+        orientation: "landscape",
+        fitToPage: true,
+        margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 }
       };
-    });
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Stock Summary");
-    XLSX.writeFile(wb, `Stock_Summary_${new Date().toISOString().slice(0, 10)}.xlsx`);
+
+      const headerFont = { bold: true, color: { argb: "FFFFFFFF" }, size: 11, name: "Calibri" };
+      const headerFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF4472C4" } };
+      const headerAlign = { horizontal: "center", vertical: "middle", wrapText: true };
+
+      const applyHeaderStyle = (row) => {
+        row.eachCell((cell) => {
+          cell.font = headerFont;
+          cell.fill = headerFill;
+          cell.alignment = headerAlign;
+          cell.border = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
+        });
+        row.height = 22;
+      };
+
+      const thinBorder = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
+
+      /* ==================== SHEET 1 : Stock Opname Summary ==================== */
+      const ws1 = workbook.addWorksheet("Stock Opname Summary", { pageSetup: pageSetupLandscape });
+
+      ws1.mergeCells("A1:N1");
+      ws1.getCell("A1").value = "PT. Bahana Bhumiphala Persada";
+      ws1.getCell("A1").font = { bold: true, size: 14, name: "Calibri" };
+      ws1.getCell("A1").alignment = { horizontal: "center", vertical: "middle" };
+
+      ws1.mergeCells("A2:N2");
+      ws1.getCell("A2").value = "STOCK OPNAME SUMMARY REPORT";
+      ws1.getCell("A2").font = { bold: true, size: 12, name: "Calibri" };
+      ws1.getCell("A2").alignment = { horizontal: "center", vertical: "middle" };
+
+      ws1.mergeCells("A3:N3");
+      ws1.getCell("A3").value = `Tanggal Export: ${exportDateTime}  |  User Export: ${userName}`;
+      ws1.getCell("A3").font = { size: 10, name: "Calibri", italic: true };
+      ws1.getCell("A3").alignment = { horizontal: "center", vertical: "middle" };
+
+      const s1Headers = [
+        "No", "Warehouse", "Item Code", "Description", "UOM",
+        "Qty On Hand", "Qty Count", "Selisih Qty", "Status",
+        "Progress %", "Counter", "Verificator", "Location", "Remark"
+      ];
+      applyHeaderStyle(ws1.addRow(s1Headers));
+
+      stockOpnameSummary.forEach((r, i) => {
+        const qtyCount = r.qty_count || 0;
+        const onHand = r.on_hand_pcs || 0;
+        const selisih = qtyCount - onHand;
+        let status = "PASS";
+        if (selisih < 0) status = "MINUS";
+        else if (selisih > 0) status = "OVER";
+
+        const whTotal = r.wh_total_tags || 0;
+        const whCompleted = r.wh_completed_tags || 0;
+        const progress = whTotal > 0 ? Math.round((whCompleted / whTotal) * 100) : 100;
+
+        const row = ws1.addRow([
+          i + 1,
+          r.whs_code,
+          r.item_code,
+          r.description || "-",
+          displayUom(r.uom),
+          onHand,
+          qtyCount,
+          selisih,
+          status,
+          progress,
+          r.counter_name || "-",
+          r.verificator_name || "-",
+          r.location_name || "-",
+          r.remark || "-"
+        ]);
+
+        row.eachCell((cell) => { cell.border = thinBorder; });
+        row.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
+        row.getCell(5).alignment = { horizontal: "center", vertical: "middle" };
+        row.getCell(9).alignment = { horizontal: "center", vertical: "middle" };
+        row.getCell(10).alignment = { horizontal: "center", vertical: "middle" };
+        [6, 7, 8].forEach(c => { row.getCell(c).alignment = { horizontal: "right", vertical: "middle" }; });
+      });
+
+      const s1LastRow = ws1.rowCount;
+      ws1.autoFilter = { from: { row: 4, column: 1 }, to: { row: s1LastRow, column: 14 } };
+      ws1.views = [{ state: "frozen", ySplit: 4 }];
+      ws1.columns = [5, 12, 15, 30, 8, 12, 12, 12, 10, 10, 15, 15, 15, 20].map(w => ({ width: w }));
+
+      /* ==================== SHEET 2 : Recent Activity ==================== */
+      const ws2 = workbook.addWorksheet("Recent Activity", { pageSetup: pageSetupLandscape });
+
+      ws2.mergeCells("A1:O1");
+      ws2.getCell("A1").value = "PT. Bahana Bhumiphala Persada";
+      ws2.getCell("A1").font = { bold: true, size: 14, name: "Calibri" };
+      ws2.getCell("A1").alignment = { horizontal: "center", vertical: "middle" };
+
+      ws2.mergeCells("A2:O2");
+      ws2.getCell("A2").value = "RECENT ACTIVITY REPORT";
+      ws2.getCell("A2").font = { bold: true, size: 12, name: "Calibri" };
+      ws2.getCell("A2").alignment = { horizontal: "center", vertical: "middle" };
+
+      ws2.mergeCells("A3:O3");
+      ws2.getCell("A3").value = `Tanggal Export: ${exportDateTime}  |  User Export: ${userName}`;
+      ws2.getCell("A3").font = { size: 10, name: "Calibri", italic: true };
+      ws2.getCell("A3").alignment = { horizontal: "center", vertical: "middle" };
+
+      const s2Headers = [
+        "No", "Tanggal", "Jam", "Activity", "Tag QR", "Warehouse",
+        "Item Code", "Description", "Location", "Counter",
+        "Verificator", "Qty PCS", "Qty M3", "Batch", "Remark"
+      ];
+      applyHeaderStyle(ws2.addRow(s2Headers));
+
+      recentActivity.forEach((r, i) => {
+        const date = r.created_at ? new Date(r.created_at) : null;
+        const tgl = date ? date.toLocaleDateString("id-ID") : "-";
+        const jam = date ? date.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "-";
+
+        const row = ws2.addRow([
+          i + 1, tgl, jam, r.activity_type || "-", r.tag_qr, r.whs_code,
+          r.item_code, r.description || "-", r.location_name || "-",
+          "", r.verificator_name || "-", r.pcs ?? 0, r.m3 ?? 0,
+          r.batch || "-", r.remark || "-"
+        ]);
+
+        row.eachCell((cell) => { cell.border = thinBorder; });
+        row.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
+        row.getCell(4).alignment = { horizontal: "center", vertical: "middle" };
+        [12, 13].forEach(c => { row.getCell(c).alignment = { horizontal: "right", vertical: "middle" }; });
+      });
+
+      const s2LastRow = ws2.rowCount;
+      ws2.autoFilter = { from: { row: 4, column: 1 }, to: { row: s2LastRow, column: 15 } };
+      ws2.views = [{ state: "frozen", ySplit: 4 }];
+      ws2.columns = [5, 14, 8, 14, 20, 10, 15, 30, 15, 15, 15, 10, 10, 12, 20].map(w => ({ width: w }));
+
+      /* ==================== SHEET 3 : Detail Tags ==================== */
+      const ws3 = workbook.addWorksheet("Detail Tags", { pageSetup: pageSetupLandscape });
+
+      ws3.mergeCells("A1:S1");
+      ws3.getCell("A1").value = "PT. Bahana Bhumiphala Persada";
+      ws3.getCell("A1").font = { bold: true, size: 14, name: "Calibri" };
+      ws3.getCell("A1").alignment = { horizontal: "center", vertical: "middle" };
+
+      ws3.mergeCells("A2:S2");
+      ws3.getCell("A2").value = "DETAIL TAGS REPORT";
+      ws3.getCell("A2").font = { bold: true, size: 12, name: "Calibri" };
+      ws3.getCell("A2").alignment = { horizontal: "center", vertical: "middle" };
+
+      ws3.mergeCells("A3:S3");
+      ws3.getCell("A3").value = `Tanggal Export: ${exportDateTime}  |  User Export: ${userName}`;
+      ws3.getCell("A3").font = { size: 10, name: "Calibri", italic: true };
+      ws3.getCell("A3").alignment = { horizontal: "center", vertical: "middle" };
+
+      const s3Headers = [
+        "No", "Seq", "Tag QR", "Warehouse", "Item Code", "Description",
+        "Location", "Counter", "Verificator", "Assigned Date", "Status",
+        "Qty PCS", "1st Count", "Recount", "Approval", "Approval By",
+        "Approval Date", "Scan Date", "Remark"
+      ];
+      applyHeaderStyle(ws3.addRow(s3Headers));
+
+      detailTags.forEach((r, i) => {
+        const qtyPcs = r.recount_pcs ?? r.first_count_pcs ?? r.count_pcs ?? 0;
+        const assignedDate = r.assigned_date ? new Date(r.assigned_date).toLocaleDateString("id-ID") : "-";
+        const scanDate = r.scan_date ? new Date(r.scan_date).toLocaleDateString("id-ID") : "-";
+        const approvalDate = r.recount_approved_at ? new Date(r.recount_approved_at).toLocaleDateString("id-ID") : "-";
+
+        let approval = "-";
+        if (r.approval_status === "RECOUNT_APPROVED") approval = "APPROVED";
+        else if (r.approval_status === "RECOUNT_REJECTED") approval = "REJECTED";
+        else if (r.status === "APPROVAL_SUCCESS") approval = "APPROVED";
+
+        const row = ws3.addRow([
+          i + 1, r.seq ?? "-", r.tag_qr, r.whs_code, r.item_code,
+          r.description || "-", r.location_name || "-", r.counter_name || "-",
+          r.verificator_name || "-", assignedDate, mapStatus(r.status),
+          qtyPcs, r.first_count_pcs ?? "-", r.recount_pcs ?? "-",
+          approval, r.approval_by || "-", approvalDate, scanDate, r.remark || "-"
+        ]);
+
+        row.eachCell((cell) => { cell.border = thinBorder; });
+        row.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
+        row.getCell(2).alignment = { horizontal: "center", vertical: "middle" };
+        row.getCell(11).alignment = { horizontal: "center", vertical: "middle" };
+        row.getCell(12).alignment = { horizontal: "right", vertical: "middle" };
+        [13, 14].forEach(c => { row.getCell(c).alignment = { horizontal: "right", vertical: "middle" }; });
+      });
+
+      const s3LastRow = ws3.rowCount;
+      ws3.autoFilter = { from: { row: 4, column: 1 }, to: { row: s3LastRow, column: 19 } };
+      ws3.views = [{ state: "frozen", ySplit: 4 }];
+      ws3.columns = [5, 6, 22, 10, 15, 30, 15, 15, 15, 14, 16, 10, 10, 10, 14, 15, 14, 14, 20].map(w => ({ width: w }));
+
+      /* ==================== WRITE FILE ==================== */
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+
+    } catch (err) {
+      console.error("Export error:", err);
+      alert("Gagal export: " + (err.response?.data?.detail || err.message));
+    }
   };
 
   return (
@@ -426,12 +662,6 @@ export default function WhsDigital() {
               onChange={e => setSearch(e.target.value)}
               className="border rounded-lg p-2 flex-1 text-sm"
             />
-            <button
-              onClick={() => navigate('/input-whs-digital', { state: { from: '/whs' } })}
-              className="bg-blue-600 hover:bg-blue-700 text-white text-sm px-4 py-2 rounded-lg transition-colors whitespace-nowrap"
-            >
-              + Input WHS Digital
-            </button>
           </div>
 
           {/* TABLE */}
@@ -446,6 +676,7 @@ export default function WhsDigital() {
                       <th className="p-2 text-left">Warehouse</th>
                       <th className="p-2 text-left">Item Code</th>
                       <th className="p-2 text-left">Description</th>
+                      <th className="p-2 text-left">UOM</th>
                       <th className="p-2 text-right">Total PCS Input</th>
                       <th className="p-2 text-right">On Hand PCS</th>
                       <th className="p-2 text-right">Selisih</th>
@@ -455,7 +686,7 @@ export default function WhsDigital() {
                   <tbody>
                     {pagedRows.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="p-6 text-center text-gray-500">Tidak ada data</td>
+                        <td colSpan={8} className="p-6 text-center text-gray-500">Tidak ada data</td>
                       </tr>
                     ) : (
                       pagedRows.map((r, i) => {
@@ -469,6 +700,7 @@ export default function WhsDigital() {
                             <td className="p-2">{r.whs_code}</td>
                             <td className="p-2">{r.item_code}</td>
                             <td className="p-2 max-w-[200px] truncate">{r.description || "-"}</td>
+                            <td className="p-2 text-center font-semibold">{displayUom(r.uom)}</td>
                             <td className="p-2 text-right font-semibold">{totalPcs}</td>
                             <td className="p-2 text-right">{onHand}</td>
                             <td className={`p-2 text-right font-bold ${colorClass}`}>{selisih}</td>

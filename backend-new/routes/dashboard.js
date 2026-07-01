@@ -71,6 +71,15 @@ router.get("/summary", auth, async (req, res) => {
       logParams.push(date_to);
     }
 
+    // Role-based filter for activity_log
+    if (req.user.role === 'USER') {
+      logConditions.push("al.verificator_name = (SELECT name FROM verifiers WHERE id = ?)");
+      logParams.push(req.user.id);
+    } else if (req.user.role === 'ADMIN') {
+      logConditions.push("(al.verificator_name IN (SELECT name FROM verifiers WHERE id = ? OR parent_admin_id = ?))");
+      logParams.push(req.user.id, req.user.id);
+    }
+
     const logWhere = logConditions.length > 0 ? "WHERE " + logConditions.join(" AND ") : "";
     const logLimit = hasFilters ? "" : "LIMIT 20";
 
@@ -79,11 +88,22 @@ router.get("/summary", auth, async (req, res) => {
         id, tag_qr, whs_code, item_code, description,
         activity_type, pcs, batch, kualitas, remark,
         location_name, verificator_name, created_at
-      FROM activity_log
+      FROM activity_log al
       ${logWhere}
       ORDER BY created_at DESC
       ${logLimit}
     `;
+
+    /* ── Build role-based filter for sto_tags ── */
+    let tagFilter = "";
+    let tagFilterParams = [];
+    if (req.user.role === 'USER') {
+      tagFilter = "WHERE s.verificator_id = ?";
+      tagFilterParams = [req.user.id];
+    } else if (req.user.role === 'ADMIN') {
+      tagFilter = "WHERE (s.verificator_id = ? OR s.verificator_id IN (SELECT id FROM verifiers WHERE parent_admin_id = ?))";
+      tagFilterParams = [req.user.id, req.user.id];
+    }
 
     const [
       tagStats,
@@ -99,11 +119,12 @@ router.get("/summary", auth, async (req, res) => {
       db.get(`
         SELECT
           COUNT(*) AS total_tags,
-          SUM(CASE WHEN s.status IN ('CLOSED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed_tags,
+          SUM(CASE WHEN s.status IN ('COMPLETED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed_tags,
           SUM(CASE WHEN s.status = 'OPEN' THEN 1 ELSE 0 END) AS open_tags,
           SUM(CASE WHEN s.status = 'RECOUNT' THEN 1 ELSE 0 END) AS recount_tags
         FROM sto_tags s
-      `),
+        ${tagFilter}
+      `, tagFilterParams),
 
       /* ── Progress Per User ── */
       db.all(`
@@ -111,24 +132,26 @@ router.get("/summary", auth, async (req, res) => {
           v.id AS user_id,
           v.name AS user_name,
           COUNT(s.id) AS total,
-          SUM(CASE WHEN s.status IN ('CLOSED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed
+          SUM(CASE WHEN s.status IN ('COMPLETED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed
         FROM verifiers v
         LEFT JOIN sto_tags s ON s.verificator_id = v.id
+        ${req.user.role === 'ADMIN' ? 'WHERE v.id = ? OR v.parent_admin_id = ?' : ''}
         GROUP BY v.id, v.name
         HAVING total > 0
         ORDER BY completed DESC
-      `),
+      `, req.user.role === 'ADMIN' ? [req.user.id, req.user.id] : []),
 
       /* ── Progress Per Warehouse ── */
       db.all(`
         SELECT
           s.whs_code,
           COUNT(s.id) AS total,
-          SUM(CASE WHEN s.status IN ('CLOSED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed
+          SUM(CASE WHEN s.status IN ('COMPLETED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed
         FROM sto_tags s
+        ${tagFilter}
         GROUP BY s.whs_code
         ORDER BY completed DESC
-      `),
+      `, tagFilterParams),
 
       /* ── All verifiers (untuk filter dropdown user) ── */
       db.all(`SELECT id, name FROM verifiers ORDER BY name ASC`),
@@ -191,6 +214,26 @@ router.get("/location-progress", auth, async (req, res) => {
   try {
     const db = await dbPromise;
 
+    let locFilter = "";
+    let locFilterParams = [];
+    if (req.user.role === 'USER') {
+      locFilter = "WHERE s.verificator_id = ?";
+      locFilterParams = [req.user.id];
+    } else if (req.user.role === 'ADMIN') {
+      locFilter = "WHERE (s.verificator_id = ? OR s.verificator_id IN (SELECT id FROM verifiers WHERE parent_admin_id = ?))";
+      locFilterParams = [req.user.id, req.user.id];
+    }
+
+    let assignFilter = "";
+    let assignFilterParams = [];
+    if (req.user.role === 'USER') {
+      assignFilter = "AND v.id = ?";
+      assignFilterParams = [req.user.id];
+    } else if (req.user.role === 'ADMIN') {
+      assignFilter = "AND (v.id = ? OR v.parent_admin_id = ?)";
+      assignFilterParams = [req.user.id, req.user.id];
+    }
+
     const [locationStats, verificatorAssignments] = await Promise.all([
       db.all(`
         SELECT
@@ -198,14 +241,15 @@ router.get("/location-progress", auth, async (req, res) => {
           l.loc_code,
           l.loc_name,
           COUNT(s.id) AS total_tags,
-          SUM(CASE WHEN s.status IN ('CLOSED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed_tags,
+          SUM(CASE WHEN s.status IN ('COMPLETED', 'RECOUNT') THEN 1 ELSE 0 END) AS completed_tags,
           SUM(CASE WHEN s.status = 'OPEN' THEN 1 ELSE 0 END) AS open_tags,
           SUM(CASE WHEN s.status = 'RECOUNT' THEN 1 ELSE 0 END) AS recount_tags
         FROM located l
         LEFT JOIN sto_tags s ON s.located_id = l.id
+        ${locFilter}
         GROUP BY l.id, l.loc_name
         ORDER BY l.loc_name ASC
-      `),
+      `, locFilterParams),
       db.all(`
         SELECT
           s.located_id,
@@ -214,10 +258,10 @@ router.get("/location-progress", auth, async (req, res) => {
           COUNT(s.id) AS tag_count
         FROM sto_tags s
         JOIN verifiers v ON v.id = s.verificator_id
-        WHERE s.located_id IS NOT NULL
+        WHERE s.located_id IS NOT NULL ${assignFilter}
         GROUP BY s.located_id, v.id, v.name
         ORDER BY s.located_id, tag_count DESC
-      `)
+      `, assignFilterParams)
     ]);
 
     const grouped = (locationStats || []).map(loc => {

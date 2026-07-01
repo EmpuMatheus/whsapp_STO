@@ -43,7 +43,17 @@ router.get("/", auth, async (req, res) => {
       params.push(parseInt(located_id));
     }
 
-    const whereClause = conditions.length > 0 ? "WHERE " + conditions.join(" AND ") : "";
+    // Role-based filtering
+    if (req.user.role === 'USER') {
+      conditions.push("s.verificator_id = ?");
+      params.push(req.user.id);
+    } else if (req.user.role === 'ADMIN') {
+      conditions.push("(s.verificator_id = ? OR s.verificator_id IN (SELECT id FROM verifiers WHERE parent_admin_id = ?))");
+      params.push(req.user.id, req.user.id);
+    }
+    // SUPER_ADMIN — no filter
+
+    const finalWhere = conditions.length > 0 ? "WHERE " + conditions.join(" AND ") : "";
 
     const rows = await db.all(
       `
@@ -70,7 +80,7 @@ router.get("/", auth, async (req, res) => {
        AND TRIM(ioh.whs_code) = TRIM(s.whs_code)
       LEFT JOIN whs_digital w ON w.tag_qr = s.tag_qr
       LEFT JOIN verifiers adm ON adm.id = s.recount_admin_id
-      ${whereClause}
+      ${finalWhere}
       ORDER BY s.id ASC
       `,
       params

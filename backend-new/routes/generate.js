@@ -8,7 +8,7 @@ const auth = require("../middleware/authMiddleware");
    Validasi data Excel sebelum generate
 ===================================================== */
 router.post("/preview", auth, async (req, res) => {
-  if (req.user.role !== 'admin') {
+  if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role)) {
     return res.status(403).json({ error: "Hanya admin yang bisa generate tag" });
   }
 
@@ -92,7 +92,7 @@ router.post("/preview", auth, async (req, res) => {
    Generate tag dari data yang sudah divalidasi
 ===================================================== */
 router.post("/bulk", auth, async (req, res) => {
-  if (req.user.role !== 'admin') {
+  if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role)) {
     return res.status(403).json({ error: "Hanya admin yang bisa generate tag" });
   }
 
@@ -199,7 +199,7 @@ router.post("/bulk", auth, async (req, res) => {
    Riwayat generate tag
 ===================================================== */
 router.get("/history", auth, async (req, res) => {
-  if (req.user.role !== 'admin') {
+  if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role)) {
     return res.status(403).json({ error: "Akses ditolak" });
   }
 

@@ -192,6 +192,33 @@ async function initDB() {
   }
 
   /* =======================
+     MIGRASI: tambah kolom parent_admin_id jika belum ada
+  ======================== */
+  try {
+    await db.exec("ALTER TABLE verifiers ADD COLUMN parent_admin_id INTEGER DEFAULT NULL REFERENCES verifiers(id)");
+  } catch {
+    // kolom sudah ada — abaikan
+  }
+
+  /* =======================
+     MIGRASI ROLE: lama 'admin' / 'user' → baru SUPER_ADMIN / ADMIN / USER
+  ======================== */
+  // theo → SUPER_ADMIN
+  await db.run(
+    `UPDATE verifiers SET role = 'SUPER_ADMIN', name = 'Theo Super Admin' WHERE username = 'theo'`
+  );
+  // admin lain (jika ada) → ADMIN
+  await db.run(
+    `UPDATE verifiers SET role = 'ADMIN' WHERE role = 'admin' AND username != 'theo'`
+  );
+  // user → USER
+  await db.run(
+    `UPDATE verifiers SET role = 'USER' WHERE role NOT IN ('SUPER_ADMIN', 'ADMIN', 'ADMIN') AND username != 'theo'`
+  );
+  // pastikan semua parent_admin_id = NULL untuk data lama
+  await db.run(`UPDATE verifiers SET parent_admin_id = NULL WHERE parent_admin_id IS NOT NULL`);
+
+  /* =======================
      SEED / UPDATE VERIFICATOR
   ======================== */
   let verificator = await db.get("SELECT * FROM verifiers WHERE username = ?", [
@@ -202,14 +229,13 @@ async function initDB() {
     const hash = bcrypt.hashSync("123456", 10);
     const res = await db.run(
       "INSERT INTO verifiers (username, password_hash, name, role) VALUES (?, ?, ?, ?)",
-      ["theo", hash, "Theo Admin", "admin"]
+      ["theo", hash, "Theo Super Admin", "SUPER_ADMIN"]
     );
     verificator = { id: res.lastID };
   } else {
-    // pastikan theo adalah admin
     await db.run(
-      "UPDATE verifiers SET role = ?, name = ? WHERE username = ?",
-      ["admin", "Theo Admin", "theo"]
+      "UPDATE verifiers SET role = 'SUPER_ADMIN', name = ? WHERE username = ?",
+      ["Theo Super Admin", "theo"]
     );
     verificator = await db.get("SELECT * FROM verifiers WHERE username = ?", ["theo"]);
   }
@@ -222,7 +248,7 @@ async function initDB() {
     const hash = bcrypt.hashSync("123456", 10);
     await db.run(
       "INSERT INTO verifiers (username, password_hash, name, role) VALUES (?, ?, ?, ?)",
-      ["user", hash, "Regular User", "user"]
+      ["user", hash, "Regular User", "USER"]
     );
   }
 
@@ -330,40 +356,62 @@ async function initDB() {
   }
 
   /* =======================
-     MIGRASI: seed default location dari layout SVG
+      MIGRASI: seed default location dari layout_pabrik.svg
   ======================== */
-  const defaultLocations = [
-    { code: "SATPAM", name: "SATPAM" },
+  const newLocations = [
     { code: "PRM", name: "PRM" },
-    { code: "STAFING", name: "STAFING" },
-    { code: "MUSHOLA", name: "MUSHOLA" },
-    { code: "RISTIRAHAT", name: "R. ISTIRAHAT" },
-    { code: "BEACUKAI", name: "BEA CUKAI" },
-    { code: "LOGISTIK", name: "LOGISTIK" },
-    { code: "PSM", name: "PSM" },
-    { code: "KOLAM", name: "KOLAM" },
-    { code: "REVISIVENEER", name: "REVISI VENEER" },
-    { code: "TEPUNG", name: "TEPUNG" },
-    { code: "PROD2", name: "PRODUKSI 2" },
-    { code: "PROD3", name: "PRODUKSI 3" },
-    { code: "PROD4", name: "PRODUKSI 4" },
-    { code: "PROD5", name: "PRODUKSI 5" },
-    { code: "GUDANGWHS", name: "GUDANG WHS" },
-    { code: "GUDANGP5", name: "GUDANG P5" },
+    { code: "TEKNIK", name: "TEKNIK" },
+    { code: "ADMIN", name: "ADMIN" },
+    { code: "BASUKI1", name: "BASUKI 1" },
+    { code: "BASUKI2", name: "BASUKI 2" },
+    { code: "JUMBOP1", name: "JUMBO P1" },
+    { code: "JUMBOP2", name: "JUMBO P2" },
+    { code: "A1", name: "A1" },
+    { code: "A2", name: "A2" },
+    { code: "A4", name: "A4" },
+    { code: "A5", name: "A5" },
+    { code: "B3", name: "B3" },
+    { code: "B4", name: "B4" },
+    { code: "C1", name: "C1" },
+    { code: "C2", name: "C2" },
+    { code: "LORONGBOILER", name: "LORONG BOILER" },
     { code: "FINISHING", name: "FINISHING" },
     { code: "QC", name: "QC" },
     { code: "RMP", name: "RMP" },
-    { code: "TEKNIK", name: "TEKNIK" },
-    { code: "INCOMING", name: "INCOMING" },
-    { code: "P4", name: "P4" },
-    { code: "KEDIA", name: "KEDI A" },
-    { code: "KEDIB", name: "KEDI B" },
-    { code: "BOILER", name: "BOILER" },
-    { code: "KM", name: "KM" }
+    { code: "PRODUKSI2", name: "PRODUKSI 2" },
+    { code: "PRODUKSI3", name: "PRODUKSI 3" },
+    { code: "PRODUKSI4", name: "PRODUKSI 4" },
+    { code: "PRODUKSI5", name: "PRODUKSI 5" },
+    { code: "GUDANGWHS", name: "GUDANG WHS" },
+    { code: "GUDANGP5", name: "GUDANG P5" },
+    { code: "LOGISTIK", name: "LOGISTIK" },
+    { code: "PSM", name: "PSM" },
+    { code: "MUSHOLA", name: "MUSHOLA" },
+    { code: "BEACUKAI", name: "BEA CUKAI" },
+    { code: "RISTIRAHAT", name: "R. ISTIRAHAT" },
+    { code: "REVISIVENEER", name: "REVISI VENEER" },
+    { code: "TEPUNG", name: "TEPUNG" },
+    { code: "SATPAM", name: "SATPAM" },
+    { code: "KOLAM", name: "KOLAM" },
+    { code: "STAFING", name: "STAFING" },
   ];
+  const newCodeSet = new Set(newLocations.map(l => l.code));
 
+  // Hapus location lama yang tidak ada di SVG baru
+  const oldLocations = await db.all(`SELECT id, loc_code FROM located`);
+  for (const old of oldLocations) {
+    if (!newCodeSet.has(old.loc_code)) {
+      // Lepas relasi sto_tags yang masih mengacu ke location ini
+      await db.run(`UPDATE sto_tags SET located_id = NULL WHERE located_id = ?`, [old.id]);
+      await db.run(`UPDATE whs_digital SET located_id = NULL WHERE located_id = ?`, [old.id]);
+      await db.run(`DELETE FROM located WHERE id = ?`, [old.id]);
+      console.log(`MIGRASI: location ${old.loc_code} dihapus (tidak ada di SVG baru)`);
+    }
+  }
+
+  // Insert location baru yang belum ada
   let seededCount = 0;
-  for (const loc of defaultLocations) {
+  for (const loc of newLocations) {
     const existing = await db.get(`SELECT id FROM located WHERE loc_code = ?`, [loc.code]);
     if (!existing) {
       await db.run(`INSERT INTO located (loc_code, loc_name) VALUES (?, ?)`, [loc.code, loc.name]);

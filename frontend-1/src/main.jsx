@@ -4,9 +4,9 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import Login from "./pages/Login";
 
-import VerificatorList from "./pages/VerificatorList";
-import AddVerificator from "./pages/AddVerificator";
-import EditVerificator from "./pages/EditVerificator";
+import UserManagement from "./pages/UserManagement";
+import AddUser from "./pages/AddUser";
+import EditUser from "./pages/EditUser";
 
 import Items from "./pages/Items";
 import Warehouses from "./pages/Warehouses";
@@ -46,7 +46,7 @@ function App() {
           path="/verificator"
           element={
             <ProtectedRoute adminOnly>
-              <VerificatorList />
+              <UserManagement />
             </ProtectedRoute>
           }
         />
@@ -54,7 +54,7 @@ function App() {
           path="/verificator/add"
           element={
             <ProtectedRoute adminOnly>
-              <AddVerificator />
+              <AddUser />
             </ProtectedRoute>
           }
         />
@@ -62,7 +62,31 @@ function App() {
           path="/verificator/edit/:id"
           element={
             <ProtectedRoute adminOnly>
-              <EditVerificator />
+              <EditUser />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/user"
+          element={
+            <ProtectedRoute adminOnly>
+              <UserManagement />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/user/add"
+          element={
+            <ProtectedRoute adminOnly>
+              <AddUser />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/user/edit/:id"
+          element={
+            <ProtectedRoute adminOnly>
+              <EditUser />
             </ProtectedRoute>
           }
         />

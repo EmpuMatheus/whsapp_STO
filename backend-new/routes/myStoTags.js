@@ -74,7 +74,7 @@ router.post("/:id/scan", auth, async (req, res) => {
       });
     }
 
-    if (req.user.role !== 'admin' && tag.verificator_id !== req.user.id) {
+    if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role) && tag.verificator_id !== req.user.id) {
       return res.status(403).json({
         error: "Tag tidak ditemukan / bukan milikmu"
       });
@@ -151,7 +151,7 @@ router.put("/:id/input", auth, async (req, res) => {
       return res.status(404).json({ error: "Tag tidak ditemukan" });
     }
 
-    if (req.user.role !== 'admin' && tag.verificator_id !== req.user.id) {
+    if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role) && tag.verificator_id !== req.user.id) {
       return res.status(403).json({ error: "Tag tidak valid" });
     }
 

@@ -33,7 +33,7 @@ router.get("/by-qr/:tag", auth, async (req, res) => {
     }
 
     /* ================= VALIDASI KEPEMILIKAN ================= */
-    if (req.user.role !== 'admin' && row.verificator_id !== req.user.id) {
+    if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role) && row.verificator_id !== req.user.id) {
       try {
         await db.run(
           `INSERT INTO access_log (tag_qr, whs_code, item_code, user_id, user_name, owner_name, action)
@@ -285,9 +285,17 @@ router.put("/scan-by-tag", async (req, res) => {
 router.get("/admins", auth, async (req, res) => {
   try {
     const db = await dbPromise;
-    const rows = await db.all(
-      `SELECT id, name FROM verifiers WHERE role = 'admin' ORDER BY name ASC`
-    );
+    let rows;
+    if (req.user.role === 'USER' && req.user.parent_admin_id) {
+      rows = await db.all(
+        `SELECT id, name FROM verifiers WHERE id = ? ORDER BY name ASC`,
+        [req.user.parent_admin_id]
+      );
+    } else {
+      rows = await db.all(
+        `SELECT id, name FROM verifiers WHERE role = 'ADMIN' ORDER BY name ASC`
+      );
+    }
     res.json(rows);
   } catch (err) {
     console.error("GET ADMINS ERROR:", err);
@@ -315,6 +323,14 @@ router.post("/request-recount", auth, async (req, res) => {
 
     if (tag.status !== "COMPLETED") {
       return res.status(400).json({ error: "Hanya tag berstatus COMPLETED yang bisa diajukan recount" });
+    }
+
+    // USER only can request recount to their parent admin
+    if (req.user.role === 'USER') {
+      const userInfo = await db.get(`SELECT parent_admin_id FROM verifiers WHERE id = ?`, [req.user.id]);
+      if (!userInfo || userInfo.parent_admin_id !== parseInt(admin_id)) {
+        return res.status(403).json({ error: "Anda hanya bisa request recount ke admin yang ditentukan" });
+      }
     }
 
     await db.run(
@@ -360,7 +376,7 @@ router.post("/request-recount", auth, async (req, res) => {
    APPROVE RECOUNT — admin menyetujui recount
 ===================================================== */
 router.post("/approve-recount", auth, async (req, res) => {
-  if (req.user.role !== 'admin') {
+  if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role)) {
     return res.status(403).json({ error: "Hanya admin yang bisa approve recount" });
   }
 
@@ -379,6 +395,14 @@ router.post("/approve-recount", auth, async (req, res) => {
 
     if (tag.status !== "RECOUNT_REQUEST" || tag.approval_status !== "PENDING") {
       return res.status(400).json({ error: "Tag tidak dalam status menunggu approval" });
+    }
+
+    // ADMIN only can approve recount for users under them
+    if (req.user.role === 'ADMIN') {
+      const tagOwner = await db.get(`SELECT parent_admin_id FROM verifiers WHERE id = ?`, [tag.verificator_id]);
+      if (!tagOwner || tagOwner.parent_admin_id !== req.user.id) {
+        return res.status(403).json({ error: "Anda hanya bisa approve recount untuk user dibawah anda" });
+      }
     }
 
     await db.run(
@@ -418,7 +442,7 @@ router.post("/approve-recount", auth, async (req, res) => {
    REJECT RECOUNT — admin menolak recount
 ===================================================== */
 router.post("/reject-recount", auth, async (req, res) => {
-  if (req.user.role !== 'admin') {
+  if (!['SUPER_ADMIN', 'ADMIN'].includes(req.user.role)) {
     return res.status(403).json({ error: "Hanya admin yang bisa reject recount" });
   }
 
@@ -437,6 +461,14 @@ router.post("/reject-recount", auth, async (req, res) => {
 
     if (tag.status !== "RECOUNT_REQUEST" || tag.approval_status !== "PENDING") {
       return res.status(400).json({ error: "Tag tidak dalam status menunggu approval" });
+    }
+
+    // ADMIN only can reject recount for users under them
+    if (req.user.role === 'ADMIN') {
+      const tagOwner = await db.get(`SELECT parent_admin_id FROM verifiers WHERE id = ?`, [tag.verificator_id]);
+      if (!tagOwner || tagOwner.parent_admin_id !== req.user.id) {
+        return res.status(403).json({ error: "Anda hanya bisa reject recount untuk user dibawah anda" });
+      }
     }
 
     await db.run(
